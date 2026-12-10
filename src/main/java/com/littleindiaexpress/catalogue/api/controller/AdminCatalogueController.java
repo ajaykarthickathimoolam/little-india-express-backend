@@ -1,0 +1,72 @@
+package com.littleindiaexpress.catalogue.api.controller;
+
+import com.littleindiaexpress.catalogue.api.request.AddVariantRequest;
+import com.littleindiaexpress.catalogue.api.request.CreateCategoryRequest;
+import com.littleindiaexpress.catalogue.api.request.CreateProductRequest;
+import com.littleindiaexpress.catalogue.application.command.AddVariantCommand;
+import com.littleindiaexpress.catalogue.application.command.CreateCategoryCommand;
+import com.littleindiaexpress.catalogue.application.command.CreateProductCommand;
+import com.littleindiaexpress.catalogue.application.dto.CategoryResponse;
+import com.littleindiaexpress.catalogue.application.dto.ProductResponse;
+import com.littleindiaexpress.catalogue.application.port.in.ManageCatalogueUseCase;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/admin/catalogue")
+public class AdminCatalogueController {
+
+    private final ManageCatalogueUseCase catalogue;
+
+    public AdminCatalogueController(ManageCatalogueUseCase catalogue) {
+        this.catalogue = catalogue;
+    }
+
+    @PostMapping("/categories")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CategoryResponse createCategory(@Valid @RequestBody CreateCategoryRequest request) {
+        return catalogue.createCategory(new CreateCategoryCommand(request.name()));
+    }
+
+    @GetMapping("/products")
+    public List<ProductResponse> products() {
+        return catalogue.allProducts();
+    }
+
+    @PostMapping("/products")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProductResponse createProduct(@Valid @RequestBody CreateProductRequest request) {
+        return catalogue.createProduct(new CreateProductCommand(
+                request.categoryId(),
+                request.name(),
+                request.description(),
+                request.imageUrl()
+        ));
+    }
+
+    @PostMapping("/products/{productId}/variants")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProductResponse addVariant(@PathVariable UUID productId, @Valid @RequestBody AddVariantRequest request) {
+        return catalogue.addVariant(productId, new AddVariantCommand(request.sku(), request.label()));
+    }
+
+    @PostMapping("/products/{productId}/publish")
+    public ProductResponse publish(@PathVariable UUID productId) {
+        return catalogue.publish(productId);
+    }
+
+    @PostMapping("/products/{productId}/archive")
+    public ProductResponse archive(@PathVariable UUID productId) {
+        return catalogue.archive(productId);
+    }
+}
