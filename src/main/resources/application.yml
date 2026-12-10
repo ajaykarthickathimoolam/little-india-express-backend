@@ -1,0 +1,51 @@
+spring:
+  application:
+    name: little-india-express
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:little_india_express}}
+    username: ${DB_USERNAME:lie}
+    password: ${DB_PASSWORD:lie}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+
+server:
+  # Render injects PORT; keep SERVER_PORT for local overrides
+  port: ${PORT:${SERVER_PORT:8080}}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  pattern:
+    level: "%5p [correlationId=%X{correlationId:-}]"
+
+lie:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  security:
+    jwt-secret: ${JWT_SECRET:local-development-secret-key-32b!}
+    access-token-minutes: ${ACCESS_TOKEN_MINUTES:15}
+    refresh-token-days: ${REFRESH_TOKEN_DAYS:14}
+  inventory:
+    reservation-expiry-delay: ${RESERVATION_EXPIRY_DELAY:PT1M}
+  outbox:
+    poll-delay: ${OUTBOX_POLL_DELAY:PT5S}
+  mail:
+    # Set MAIL_ENABLED=true plus MAIL_HOST/USERNAME/PASSWORD to send real email (orders + COD OTP).
+    enabled: ${MAIL_ENABLED:false}
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:noreply@littleindiaexpress.local}
+    smtp-auth: ${MAIL_SMTP_AUTH:true}
+    starttls: ${MAIL_SMTP_STARTTLS:true}
