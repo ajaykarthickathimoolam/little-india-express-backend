@@ -23,7 +23,7 @@ public class GlobalExceptionHandler {
                  "INVALID_ORDER_STATE", "INVALID_FULFILMENT_STATE", "INVALID_DELIVERY_STATE",
                  "INVALID_PAYMENT_STATE" -> HttpStatus.CONFLICT;
             case "COD_NOT_ALLOWED", "TOO_MANY_VARIANTS", "INVALID_STATUS_FILTER", "INVALID_ROLE",
-                 "LAST_ADMIN" -> HttpStatus.BAD_REQUEST;
+                 "INVALID_DRIVER", "LAST_ADMIN" -> HttpStatus.BAD_REQUEST;
             default -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
         return ResponseEntity.status(status).body(new ApiError(exception.code(), exception.getMessage()));

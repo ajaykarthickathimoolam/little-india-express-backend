@@ -1,7 +1,9 @@
 package com.littleindiaexpress.identity.application.service;
 
+import com.littleindiaexpress.identity.application.port.in.DeliveryDriverSummary;
 import com.littleindiaexpress.identity.application.dto.RoleResponse;
 import com.littleindiaexpress.identity.application.dto.StaffUserResponse;
+import com.littleindiaexpress.identity.application.port.in.FindDeliveryDriversUseCase;
 import com.littleindiaexpress.identity.application.port.in.ManageStaffUseCase;
 import com.littleindiaexpress.identity.application.port.out.PasswordHasher;
 import com.littleindiaexpress.identity.application.port.out.UserRepository;
@@ -24,9 +26,10 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
-public class StaffApplicationService implements ManageStaffUseCase {
+public class StaffApplicationService implements ManageStaffUseCase, FindDeliveryDriversUseCase {
 
     private static final String ADMIN = "ADMIN";
+    private static final String DELIVERY = "DELIVERY";
     private static final Set<String> CREATABLE_ROLES = Set.of("ADMIN", "DELIVERY");
 
     private final UserRepository users;
@@ -57,6 +60,43 @@ public class StaffApplicationService implements ManageStaffUseCase {
     @Transactional(readOnly = true)
     public List<RoleResponse> listRoles() {
         return users.listRoles();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeliveryDriverSummary> listDrivers() {
+        return users.listStaffUsers().stream()
+                .filter(user -> user.roles().stream().anyMatch(role -> DELIVERY.equalsIgnoreCase(role)))
+                .filter(user -> "ACTIVE".equalsIgnoreCase(user.status()))
+                .map(this::toDriver)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DeliveryDriverSummary requireDriver(UUID userId) {
+        return listDrivers().stream()
+                .filter(driver -> driver.userId().equals(userId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(
+                        "INVALID_DRIVER",
+                        "Choose an active delivery staff account"
+                ));
+    }
+
+    private DeliveryDriverSummary toDriver(StaffUserResponse user) {
+        return new DeliveryDriverSummary(user.userId(), user.email(), displayName(user.email()));
+    }
+
+    private static String displayName(String email) {
+        if (email == null || email.isBlank()) {
+            return "Driver";
+        }
+        String local = email.split("@", 2)[0].replace('.', ' ').replace('_', ' ').trim();
+        if (local.isBlank()) {
+            return email;
+        }
+        return local.substring(0, 1).toUpperCase(Locale.ROOT) + local.substring(1);
     }
 
     @Override

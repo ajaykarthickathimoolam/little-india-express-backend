@@ -10,6 +10,7 @@ public record DeliveryResponse(
         String orderNumber,
         UUID fulfilmentId,
         String status,
+        UUID driverUserId,
         String driverName,
         String failureReason,
         String paymentMethod,

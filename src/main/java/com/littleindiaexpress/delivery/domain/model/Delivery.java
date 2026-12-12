@@ -18,6 +18,7 @@ public final class Delivery {
     private final Instant createdAt;
     private final List<DeliveryAttempt> attempts;
     private DeliveryStatus status;
+    private UUID driverUserId;
     private String driverName;
     private String failureReason;
     private Instant updatedAt;
@@ -36,6 +37,7 @@ public final class Delivery {
             UUID fulfilmentId,
             DeliveryStatus status,
             DeliveryAddress address,
+            UUID driverUserId,
             String driverName,
             String failureReason,
             Long version,
@@ -56,6 +58,7 @@ public final class Delivery {
         this.fulfilmentId = fulfilmentId;
         this.status = status;
         this.address = address;
+        this.driverUserId = driverUserId;
         this.driverName = driverName;
         this.failureReason = failureReason;
         this.version = version;
@@ -92,6 +95,7 @@ public final class Delivery {
                 null,
                 null,
                 null,
+                null,
                 now,
                 now,
                 null,
@@ -112,6 +116,7 @@ public final class Delivery {
             UUID fulfilmentId,
             DeliveryStatus status,
             DeliveryAddress address,
+            UUID driverUserId,
             String driverName,
             String failureReason,
             Long version,
@@ -127,20 +132,24 @@ public final class Delivery {
             List<DeliveryAttempt> attempts
     ) {
         return new Delivery(
-                id, orderId, orderNumber, fulfilmentId, status, address, driverName, failureReason,
+                id, orderId, orderNumber, fulfilmentId, status, address, driverUserId, driverName, failureReason,
                 version, createdAt, updatedAt, assignedAt, dispatchedAt, completedAt,
                 codOtpHash, codOtpExpiresAt, codOtpVerifiedAt, codOtpSentAt, attempts
         );
     }
 
-    public void assign(String driver, Instant now) {
+    public void assign(UUID driverUser, String driver, Instant now) {
         if (status.isTerminal()) {
             throw new InvalidDeliveryStateException("This delivery is already finished");
+        }
+        if (driverUser == null) {
+            throw new InvalidDeliveryStateException("A driver account is required");
         }
         String name = driver == null ? "" : driver.trim();
         if (name.isBlank()) {
             throw new InvalidDeliveryStateException("A driver name is required");
         }
+        driverUserId = driverUser;
         driverName = name;
         status = DeliveryStatus.ASSIGNED;
         assignedAt = now;
@@ -243,6 +252,10 @@ public final class Delivery {
 
     public DeliveryAddress address() {
         return address;
+    }
+
+    public UUID driverUserId() {
+        return driverUserId;
     }
 
     public String driverName() {

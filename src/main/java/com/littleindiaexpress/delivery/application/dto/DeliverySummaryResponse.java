@@ -8,6 +8,7 @@ public record DeliverySummaryResponse(
         UUID orderId,
         String orderNumber,
         String status,
+        UUID driverUserId,
         String driverName,
         String recipientName,
         String city,

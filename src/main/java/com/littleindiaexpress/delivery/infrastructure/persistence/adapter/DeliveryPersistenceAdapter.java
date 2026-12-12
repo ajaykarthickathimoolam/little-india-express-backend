@@ -44,6 +44,7 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
         }
         entity.apply(
                 delivery.status(),
+                delivery.driverUserId(),
                 delivery.driverName(),
                 delivery.failureReason(),
                 delivery.updatedAt(),
@@ -92,6 +93,14 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
         return withAttempts(entities);
     }
 
+    @Override
+    public List<Delivery> findRecentForDriver(UUID driverUserId, DeliveryStatus status, int limit) {
+        List<DeliveryEntity> entities = status == null
+                ? deliveries.findByDriverUserIdOrderByUpdatedAtDesc(driverUserId, Limit.of(limit))
+                : deliveries.findByDriverUserIdAndStatusOrderByUpdatedAtDesc(driverUserId, status, Limit.of(limit));
+        return withAttempts(entities);
+    }
+
     private List<Delivery> withAttempts(List<DeliveryEntity> entities) {
         if (entities.isEmpty()) {
             return List.of();
@@ -116,6 +125,7 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
                 delivery.orderNumber(),
                 delivery.fulfilmentId(),
                 delivery.status(),
+                delivery.driverUserId(),
                 delivery.driverName(),
                 address.recipientName(),
                 address.phone(),
@@ -154,6 +164,7 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
                         entity.getAddressRegion(),
                         entity.getAddressPostalCode()
                 ),
+                entity.getDriverUserId(),
                 entity.getDriverName(),
                 entity.getFailureReason(),
                 entity.getVersion(),

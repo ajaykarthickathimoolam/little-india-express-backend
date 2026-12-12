@@ -12,6 +12,7 @@ public record DeliveryAssigned(
         UUID deliveryId,
         UUID orderId,
         String orderNumber,
+        UUID driverUserId,
         String driverName
 ) implements DomainEvent {
 
@@ -22,6 +23,7 @@ public record DeliveryAssigned(
                 delivery.id(),
                 delivery.orderId(),
                 delivery.orderNumber(),
+                delivery.driverUserId(),
                 delivery.driverName()
         );
     }

@@ -21,6 +21,8 @@ import com.littleindiaexpress.delivery.domain.model.DeliveryAttempt;
 import com.littleindiaexpress.delivery.domain.model.DeliveryStatus;
 import com.littleindiaexpress.delivery.domain.policy.DeliveryOtpHasher;
 import com.littleindiaexpress.fulfilment.application.port.in.FindFulfilmentUseCase;
+import com.littleindiaexpress.identity.application.port.in.DeliveryDriverSummary;
+import com.littleindiaexpress.identity.application.port.in.FindDeliveryDriversUseCase;
 import com.littleindiaexpress.fulfilment.application.port.in.FulfilmentSnapshot;
 import com.littleindiaexpress.inventory.application.port.in.ManageReservationUseCase;
 import com.littleindiaexpress.ordering.application.port.in.FindOrderUseCase;
@@ -57,6 +59,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
     private final CreatePaymentUseCase paymentCreator;
     private final FindCustomerContactUseCase customers;
     private final ManageReservationUseCase reservations;
+    private final FindDeliveryDriversUseCase drivers;
     private final DeliveryOtpSender otpSender;
     private final OutboxWriter outboxWriter;
     private final Clock clock;
@@ -70,6 +73,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
             CreatePaymentUseCase paymentCreator,
             FindCustomerContactUseCase customers,
             ManageReservationUseCase reservations,
+            FindDeliveryDriversUseCase drivers,
             DeliveryOtpSender otpSender,
             OutboxWriter outboxWriter,
             Clock clock
@@ -82,6 +86,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
         this.paymentCreator = paymentCreator;
         this.customers = customers;
         this.reservations = reservations;
+        this.drivers = drivers;
         this.otpSender = otpSender;
         this.outboxWriter = outboxWriter;
         this.clock = clock;
@@ -129,8 +134,18 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
 
     @Override
     @Transactional(readOnly = true)
-    public List<DeliverySummaryResponse> list(String status, int limit) {
-        return deliveries.findRecent(parseStatus(status), limit).stream().map(this::toSummary).toList();
+    public List<DeliverySummaryResponse> list(String status, UUID driverUserId, int limit) {
+        DeliveryStatus parsed = parseStatus(status);
+        List<Delivery> rows = driverUserId == null
+                ? deliveries.findRecent(parsed, limit)
+                : deliveries.findRecentForDriver(driverUserId, parsed, limit);
+        return rows.stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeliveryDriverSummary> listDrivers() {
+        return drivers.listDrivers();
     }
 
     @Override
@@ -143,9 +158,10 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
 
     @Override
     @Transactional
-    public DeliveryResponse assign(UUID deliveryId, String driverName) {
+    public DeliveryResponse assign(UUID deliveryId, UUID driverUserId) {
         Delivery delivery = require(deliveryId);
-        delivery.assign(driverName, clock.instant());
+        DeliveryDriverSummary driver = drivers.requireDriver(driverUserId);
+        delivery.assign(driver.userId(), driver.displayName(), clock.instant());
         deliveries.update(delivery);
         outboxWriter.append(DeliveryAssigned.of(delivery), "Delivery", delivery.id().toString());
         return toResponse(delivery);
@@ -354,6 +370,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
                 delivery.orderId(),
                 delivery.orderNumber(),
                 delivery.status().name(),
+                delivery.driverUserId(),
                 delivery.driverName(),
                 delivery.address().recipientName(),
                 delivery.address().city(),
@@ -375,6 +392,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
                 delivery.orderNumber(),
                 delivery.fulfilmentId(),
                 delivery.status().name(),
+                delivery.driverUserId(),
                 delivery.driverName(),
                 delivery.failureReason(),
                 payment.map(PaymentResponse::method).orElse(null),
