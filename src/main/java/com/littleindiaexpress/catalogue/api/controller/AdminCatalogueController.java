@@ -9,6 +9,7 @@ import com.littleindiaexpress.catalogue.application.command.CreateProductCommand
 import com.littleindiaexpress.catalogue.application.dto.CategoryResponse;
 import com.littleindiaexpress.catalogue.application.dto.ProductResponse;
 import com.littleindiaexpress.catalogue.application.port.in.ManageCatalogueUseCase;
+import com.littleindiaexpress.catalogue.application.port.in.SearchIndexUseCase;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,9 +28,16 @@ import java.util.UUID;
 public class AdminCatalogueController {
 
     private final ManageCatalogueUseCase catalogue;
+    private final SearchIndexUseCase searchIndex;
 
-    public AdminCatalogueController(ManageCatalogueUseCase catalogue) {
+    public AdminCatalogueController(ManageCatalogueUseCase catalogue, SearchIndexUseCase searchIndex) {
         this.catalogue = catalogue;
+        this.searchIndex = searchIndex;
+    }
+
+    @PostMapping("/reindex")
+    public java.util.Map<String, Integer> reindex() {
+        return java.util.Map.of("indexed", searchIndex.reindexPublished());
     }
 
     @PostMapping("/categories")

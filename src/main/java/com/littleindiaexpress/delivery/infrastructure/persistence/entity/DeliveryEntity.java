@@ -32,6 +32,9 @@ public class DeliveryEntity {
     @Column(nullable = false, length = 24)
     private DeliveryStatus status;
 
+    @Column(name = "driver_user_id")
+    private UUID driverUserId;
+
     @Column(name = "driver_name", length = 120)
     private String driverName;
 
@@ -99,6 +102,7 @@ public class DeliveryEntity {
             String orderNumber,
             UUID fulfilmentId,
             DeliveryStatus status,
+            UUID driverUserId,
             String driverName,
             String recipientName,
             String recipientPhone,
@@ -124,6 +128,7 @@ public class DeliveryEntity {
         this.orderNumber = orderNumber;
         this.fulfilmentId = fulfilmentId;
         this.status = status;
+        this.driverUserId = driverUserId;
         this.driverName = driverName;
         this.recipientName = recipientName;
         this.recipientPhone = recipientPhone;
@@ -147,6 +152,7 @@ public class DeliveryEntity {
 
     public void apply(
             DeliveryStatus status,
+            UUID driverUserId,
             String driverName,
             String failureReason,
             Instant updatedAt,
@@ -159,6 +165,7 @@ public class DeliveryEntity {
             Instant codOtpSentAt
     ) {
         this.status = status;
+        this.driverUserId = driverUserId;
         this.driverName = driverName;
         this.failureReason = failureReason;
         this.updatedAt = updatedAt;
@@ -189,6 +196,10 @@ public class DeliveryEntity {
 
     public DeliveryStatus getStatus() {
         return status;
+    }
+
+    public UUID getDriverUserId() {
+        return driverUserId;
     }
 
     public String getDriverName() {

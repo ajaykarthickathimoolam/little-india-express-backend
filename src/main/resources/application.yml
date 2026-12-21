@@ -13,6 +13,9 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
 
 server:
   # Render injects PORT; keep SERVER_PORT for local overrides
@@ -40,12 +43,29 @@ lie:
   outbox:
     poll-delay: ${OUTBOX_POLL_DELAY:PT5S}
   mail:
-    # Set MAIL_ENABLED=true plus MAIL_HOST/USERNAME/PASSWORD to send real email (orders + COD OTP).
+    # Gmail SMTP needs an App Password (Google Account → Security → 2-Step Verification → App passwords).
+    # Do not put your normal Gmail password here. Example:
+    #   MAIL_ENABLED=true MAIL_HOST=smtp.gmail.com MAIL_USERNAME=you@gmail.com
+    #   MAIL_PASSWORD=xxxx xxxx xxxx xxxx MAIL_FROM=you@gmail.com
     enabled: ${MAIL_ENABLED:false}
-    host: ${MAIL_HOST:}
+    host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
-    from: ${MAIL_FROM:noreply@littleindiaexpress.local}
+    from: ${MAIL_FROM:}
     smtp-auth: ${MAIL_SMTP_AUTH:true}
     starttls: ${MAIL_SMTP_STARTTLS:true}
+  sms:
+    # Phone OTP is preferred for delivery handover. Wire a provider later; false logs the code for local/dev.
+    enabled: ${SMS_ENABLED:false}
+  kafka:
+    # Redpanda/Kafka. Keep false unless a broker is running (docker compose or a free cloud cluster).
+    enabled: ${KAFKA_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    topic: ${KAFKA_TOPIC:lie.domain-events}
+    group-id: ${KAFKA_GROUP_ID:lie-backend}
+  search:
+    # OpenSearch / Elasticsearch-compatible. Keep false unless a cluster is running.
+    enabled: ${SEARCH_ENABLED:false}
+    url: ${SEARCH_URL:http://localhost:9200}
+    index: ${SEARCH_INDEX:lie-catalogue}

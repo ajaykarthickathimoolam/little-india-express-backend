@@ -12,6 +12,7 @@ public record CartItemResponse(
         String imageUrl,
         int quantity,
         Long unitPriceMinor,
+        Long compareAtMinor,
         Long lineTotalMinor,
         Integer availableQuantity,
         String issue

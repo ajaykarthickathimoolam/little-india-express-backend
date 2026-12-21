@@ -6,7 +6,8 @@
                 "fulfilment :: api",
                 "payment :: api",
                 "inventory :: api",
-                "customer :: api"
+                "customer :: api",
+                "identity :: api"
         }
 )
 package com.littleindiaexpress.delivery;

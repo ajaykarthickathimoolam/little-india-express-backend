@@ -21,6 +21,8 @@ import com.littleindiaexpress.delivery.domain.model.DeliveryAttempt;
 import com.littleindiaexpress.delivery.domain.model.DeliveryStatus;
 import com.littleindiaexpress.delivery.domain.policy.DeliveryOtpHasher;
 import com.littleindiaexpress.fulfilment.application.port.in.FindFulfilmentUseCase;
+import com.littleindiaexpress.identity.application.port.in.DeliveryDriverSummary;
+import com.littleindiaexpress.identity.application.port.in.FindDeliveryDriversUseCase;
 import com.littleindiaexpress.fulfilment.application.port.in.FulfilmentSnapshot;
 import com.littleindiaexpress.inventory.application.port.in.ManageReservationUseCase;
 import com.littleindiaexpress.ordering.application.port.in.FindOrderUseCase;
@@ -57,6 +59,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
     private final CreatePaymentUseCase paymentCreator;
     private final FindCustomerContactUseCase customers;
     private final ManageReservationUseCase reservations;
+    private final FindDeliveryDriversUseCase drivers;
     private final DeliveryOtpSender otpSender;
     private final OutboxWriter outboxWriter;
     private final Clock clock;
@@ -70,6 +73,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
             CreatePaymentUseCase paymentCreator,
             FindCustomerContactUseCase customers,
             ManageReservationUseCase reservations,
+            FindDeliveryDriversUseCase drivers,
             DeliveryOtpSender otpSender,
             OutboxWriter outboxWriter,
             Clock clock
@@ -82,6 +86,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
         this.paymentCreator = paymentCreator;
         this.customers = customers;
         this.reservations = reservations;
+        this.drivers = drivers;
         this.otpSender = otpSender;
         this.outboxWriter = outboxWriter;
         this.clock = clock;
@@ -129,8 +134,18 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
 
     @Override
     @Transactional(readOnly = true)
-    public List<DeliverySummaryResponse> list(String status, int limit) {
-        return deliveries.findRecent(parseStatus(status), limit).stream().map(this::toSummary).toList();
+    public List<DeliverySummaryResponse> list(String status, UUID driverUserId, int limit) {
+        DeliveryStatus parsed = parseStatus(status);
+        List<Delivery> rows = driverUserId == null
+                ? deliveries.findRecent(parsed, limit)
+                : deliveries.findRecentForDriver(driverUserId, parsed, limit);
+        return rows.stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeliveryDriverSummary> listDrivers() {
+        return drivers.listDrivers();
     }
 
     @Override
@@ -143,9 +158,10 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
 
     @Override
     @Transactional
-    public DeliveryResponse assign(UUID deliveryId, String driverName) {
+    public DeliveryResponse assign(UUID deliveryId, UUID driverUserId) {
         Delivery delivery = require(deliveryId);
-        delivery.assign(driverName, clock.instant());
+        DeliveryDriverSummary driver = drivers.requireDriver(driverUserId);
+        delivery.assign(driver.userId(), driver.displayName(), clock.instant());
         deliveries.update(delivery);
         outboxWriter.append(DeliveryAssigned.of(delivery), "Delivery", delivery.id().toString());
         return toResponse(delivery);
@@ -157,11 +173,8 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
         Delivery delivery = require(deliveryId);
         Instant now = clock.instant();
         delivery.dispatch(now);
-        OtpIssueResult otp = OtpIssueResult.none();
-        PaymentResponse payment = ensurePayment(delivery.orderId());
-        if (isCod(payment)) {
-            otp = issueAndSendCodOtp(delivery, now);
-        }
+        ensurePayment(delivery.orderId());
+        OtpIssueResult otp = issueAndSendHandoverOtp(delivery, now);
         deliveries.update(delivery);
         outboxWriter.append(DeliveryDispatched.of(delivery), "Delivery", delivery.id().toString());
         return toResponse(delivery, otp);
@@ -169,30 +182,36 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
 
     @Override
     @Transactional
-    public DeliveryResponse complete(UUID deliveryId, String otp) {
+    public DeliveryResponse complete(UUID deliveryId, String otp, boolean cashCollected, UUID collectedBy) {
         Delivery delivery = require(deliveryId);
         Instant now = clock.instant();
         PaymentResponse payment = ensurePayment(delivery.orderId());
         boolean cod = isCod(payment);
-        if (cod) {
-            if (delivery.codOtpHash() == null || delivery.codOtpHash().isBlank()) {
-                OtpIssueResult issued = issueAndSendCodOtp(delivery, now);
-                deliveries.update(delivery);
-                return toResponse(delivery, issued);
-            }
-            String code = otp == null ? "" : otp.trim();
-            if (!code.matches("\\d{6}")) {
-                throw new InvalidDeliveryStateException("Enter the 6-digit delivery OTP from the customer");
-            }
-            delivery.verifyCodOtp(DeliveryOtpHasher.hash(delivery.id(), code), now);
+
+        if (delivery.codOtpHash() == null || delivery.codOtpHash().isBlank()) {
+            OtpIssueResult issued = issueAndSendHandoverOtp(delivery, now);
+            deliveries.update(delivery);
+            return toResponse(delivery, issued);
         }
+        String code = otp == null ? "" : otp.trim();
+        if (!code.matches("\\d{6}")) {
+            throw new InvalidDeliveryStateException("Enter the 6-digit delivery OTP from the customer");
+        }
+        delivery.verifyCodOtp(DeliveryOtpHasher.hash(delivery.id(), code), now);
+
+        if (cod && !cashCollected) {
+            throw new InvalidDeliveryStateException(
+                    "Confirm cash was collected from the customer before marking this COD order delivered"
+            );
+        }
+
         DeliveryAttempt attempt = delivery.complete(now);
         deliveries.update(delivery);
         deliveries.appendAttempt(delivery.id(), attempt);
         outboxWriter.append(DeliveryCompleted.of(delivery), "Delivery", delivery.id().toString());
         if (cod) {
             try {
-                codCollections.recordCollection(delivery.orderId(), delivery.id(), null);
+                codCollections.recordCollection(delivery.orderId(), delivery.id(), collectedBy);
             } catch (RuntimeException exception) {
                 throw new BusinessException(
                         "COD_COLLECTION_FAILED",
@@ -218,11 +237,8 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
         if (delivery.status() != DeliveryStatus.OUT_FOR_DELIVERY) {
             throw new InvalidDeliveryStateException("OTP can only be resent while the order is out for delivery");
         }
-        if (!isCod(ensurePayment(delivery.orderId()))) {
-            throw new InvalidDeliveryStateException("Delivery OTP is only used for cash-on-delivery orders");
-        }
         Instant now = clock.instant();
-        OtpIssueResult otp = issueAndSendCodOtp(delivery, now);
+        OtpIssueResult otp = issueAndSendHandoverOtp(delivery, now);
         deliveries.update(delivery);
         return toResponse(delivery, otp);
     }
@@ -239,26 +255,46 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
         return toResponse(delivery);
     }
 
-    private OtpIssueResult issueAndSendCodOtp(Delivery delivery, Instant now) {
+    private OtpIssueResult issueAndSendHandoverOtp(Delivery delivery, Instant now) {
         CustomerContact contact = customers.findByCustomerId(requireOrder(delivery.orderId()).customerId())
                 .orElseThrow(() -> new InvalidDeliveryStateException(
                         "Customer contact is missing for order " + delivery.orderNumber()));
-        if (contact.email() == null || contact.email().isBlank()) {
+        String phone = firstNonBlank(delivery.address().phone(), contact.phone());
+        String email = contact.email();
+        if ((phone == null || phone.isBlank()) && (email == null || email.isBlank())) {
             throw new InvalidDeliveryStateException(
-                    "COD delivery needs a customer email to send the handover OTP for order "
+                    "Delivery needs the customer phone (preferred) or email to send the handover OTP for order "
                             + delivery.orderNumber());
         }
         String code = DeliveryOtpHasher.generateCode();
         Instant expiresAt = now.plus(COD_OTP_TTL);
         delivery.issueCodOtp(DeliveryOtpHasher.hash(delivery.id(), code), expiresAt, now, now);
-        boolean emailed = otpSender.send(contact.email(), contact.fullName(), delivery.orderNumber(), code);
-        // When SMTP is off, return the code once so staff can finish COD locally.
-        return new OtpIssueResult(emailed, emailed ? null : code);
+        DeliveryOtpSender.OtpDeliveryResult sent = otpSender.deliver(
+                phone,
+                email,
+                contact.fullName() == null || contact.fullName().isBlank()
+                        ? delivery.address().recipientName()
+                        : contact.fullName(),
+                delivery.orderNumber(),
+                code
+        );
+        // When SMS/email are off or not delivered, return the code once so staff can finish locally.
+        return new OtpIssueResult(sent.emailed(), sent.smsSent(), sent.anyChannelDelivered() ? null : code);
     }
 
-    private record OtpIssueResult(boolean emailed, String code) {
+    private static String firstNonBlank(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary.trim();
+        }
+        if (fallback != null && !fallback.isBlank()) {
+            return fallback.trim();
+        }
+        return null;
+    }
+
+    private record OtpIssueResult(boolean emailed, boolean smsSent, String code) {
         static OtpIssueResult none() {
-            return new OtpIssueResult(false, null);
+            return new OtpIssueResult(false, false, null);
         }
     }
 
@@ -354,6 +390,7 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
                 delivery.orderId(),
                 delivery.orderNumber(),
                 delivery.status().name(),
+                delivery.driverUserId(),
                 delivery.driverName(),
                 delivery.address().recipientName(),
                 delivery.address().city(),
@@ -375,12 +412,15 @@ public class DeliveryApplicationService implements ManageDeliveryUseCase, TrackO
                 delivery.orderNumber(),
                 delivery.fulfilmentId(),
                 delivery.status().name(),
+                delivery.driverUserId(),
                 delivery.driverName(),
                 delivery.failureReason(),
                 payment.map(PaymentResponse::method).orElse(null),
+                true,
                 cod,
                 delivery.codOtpSentAt() != null,
                 otp.emailed(),
+                otp.smsSent(),
                 otp.code(),
                 delivery.codOtpExpiresAt(),
                 delivery.createdAt(),

@@ -1,7 +1,8 @@
 package com.littleindiaexpress.delivery.api.request;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
 
-public record AssignDriverRequest(@NotBlank @Size(max = 120) String driverName) {
+import java.util.UUID;
+
+public record AssignDriverRequest(@NotNull UUID driverUserId) {
 }

@@ -10,13 +10,18 @@ public record DeliveryResponse(
         String orderNumber,
         UUID fulfilmentId,
         String status,
+        UUID driverUserId,
         String driverName,
         String failureReason,
         String paymentMethod,
+        /** Handover OTP is required before every delivery can be marked delivered. */
         boolean codOtpRequired,
+        /** COD only: driver must confirm cash was collected before mark delivered. */
+        boolean cashCollectedRequired,
         boolean codOtpSent,
         boolean codOtpEmailed,
-        /** Dev/local only: present after dispatch/resend when SMTP is off. Never set when OTP was emailed. */
+        boolean otpSmsSent,
+        /** Dev/local only: present after dispatch/resend when SMS/email did not deliver. */
         String codOtpCode,
         Instant codOtpExpiresAt,
         Instant createdAt,

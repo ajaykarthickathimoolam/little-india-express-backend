@@ -23,4 +23,6 @@ public interface DeliveryRepository {
     Optional<Delivery> findByFulfilmentId(UUID fulfilmentId);
 
     List<Delivery> findRecent(DeliveryStatus status, int limit);
+
+    List<Delivery> findRecentForDriver(UUID driverUserId, DeliveryStatus status, int limit);
 }

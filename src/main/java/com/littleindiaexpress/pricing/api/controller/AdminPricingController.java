@@ -24,6 +24,6 @@ public class AdminPricingController {
 
     @PutMapping("/variants/{variantId}/price")
     public PriceResponse setPrice(@PathVariable UUID variantId, @Valid @RequestBody SetPriceRequest request) {
-        return setPrice.setPrice(variantId, request.amountMinor());
+        return setPrice.setPrice(variantId, request.amountMinor(), request.compareAtMinor());
     }
 }

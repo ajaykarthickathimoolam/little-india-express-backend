@@ -4,5 +4,5 @@ import java.util.UUID;
 
 public interface SetPriceUseCase {
 
-    PriceResponse setPrice(UUID variantId, long amountMinor);
+    PriceResponse setPrice(UUID variantId, long amountMinor, Long compareAtMinor);
 }

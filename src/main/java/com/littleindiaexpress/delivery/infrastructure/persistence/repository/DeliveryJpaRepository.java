@@ -18,4 +18,12 @@ public interface DeliveryJpaRepository extends JpaRepository<DeliveryEntity, UUI
     List<DeliveryEntity> findAllByOrderByUpdatedAtDesc(Limit limit);
 
     List<DeliveryEntity> findByStatusOrderByUpdatedAtDesc(DeliveryStatus status, Limit limit);
+
+    List<DeliveryEntity> findByDriverUserIdOrderByUpdatedAtDesc(UUID driverUserId, Limit limit);
+
+    List<DeliveryEntity> findByDriverUserIdAndStatusOrderByUpdatedAtDesc(
+            UUID driverUserId,
+            DeliveryStatus status,
+            Limit limit
+    );
 }

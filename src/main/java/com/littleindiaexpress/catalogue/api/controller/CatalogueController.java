@@ -29,4 +29,12 @@ public class CatalogueController {
     public List<ProductResponse> products(@RequestParam(name = "category", required = false) String categorySlug) {
         return catalogue.publishedProducts(categorySlug);
     }
+
+    @GetMapping("/search")
+    public List<ProductResponse> search(
+            @RequestParam(name = "q", required = false) String query,
+            @RequestParam(name = "category", required = false) String categorySlug
+    ) {
+        return catalogue.searchPublished(query, categorySlug);
+    }
 }

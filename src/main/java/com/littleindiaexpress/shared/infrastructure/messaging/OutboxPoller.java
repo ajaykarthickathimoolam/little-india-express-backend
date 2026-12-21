@@ -5,6 +5,7 @@ import com.littleindiaexpress.shared.application.event.OutboxMessageHandler;
 import com.littleindiaexpress.shared.application.event.OutboxReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,15 +21,18 @@ public class OutboxPoller {
     private final OutboxReader outbox;
     private final List<OutboxMessageHandler> handlers;
     private final TransactionTemplate transactionTemplate;
+    private final ObjectProvider<KafkaOutboxPublisher> kafkaPublisher;
 
     public OutboxPoller(
             OutboxReader outbox,
             List<OutboxMessageHandler> handlers,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            ObjectProvider<KafkaOutboxPublisher> kafkaPublisher
     ) {
         this.outbox = outbox;
         this.handlers = handlers;
         this.transactionTemplate = transactionTemplate;
+        this.kafkaPublisher = kafkaPublisher;
     }
 
     @Scheduled(
@@ -51,7 +55,13 @@ public class OutboxPoller {
         }
     }
 
-    private void process(OutboxMessage message) {
+    void process(OutboxMessage message) {
+        KafkaOutboxPublisher publisher = kafkaPublisher.getIfAvailable();
+        if (publisher != null) {
+            publisher.publish(message);
+            outbox.markPublished(message.id());
+            return;
+        }
         List<OutboxMessageHandler> matching = handlers.stream()
                 .filter(handler -> handler.supports(message.eventType()))
                 .toList();

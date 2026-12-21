@@ -1,5 +1,6 @@
 package com.littleindiaexpress.delivery.infrastructure.mail;
 
+import com.littleindiaexpress.delivery.application.port.out.DeliveryOtpSender;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -11,34 +12,51 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DeliveryOtpEmailSenderTest {
 
     @Test
-    void whenMailDisabledReturnsFalseAndDoesNotRequireSender() {
+    void whenChannelsDisabledReturnsFalseAndDoesNotRequireSender() {
         DeliveryOtpEmailSender sender = new DeliveryOtpEmailSender(
                 emptyProvider(),
                 "noreply@littleindiaexpress.local",
+                "",
+                false,
                 false
         );
 
-        boolean emailed = sender.send("buyer@example.com", "Buyer", "LIE-1", "123456");
+        DeliveryOtpSender.OtpDeliveryResult result = sender.deliver(
+                "+15550100",
+                "buyer@example.com",
+                "Buyer",
+                "LIE-1",
+                "123456"
+        );
 
-        assertThat(emailed).isFalse();
+        assertThat(result.smsSent()).isFalse();
+        assertThat(result.emailed()).isFalse();
     }
 
     @Test
-    void whenMailEnabledButSenderMissingFailsClosed() {
+    void whenMailEnabledButSenderMissingDoesNotFailHard() {
         DeliveryOtpEmailSender sender = new DeliveryOtpEmailSender(
                 emptyProvider(),
                 "noreply@littleindiaexpress.local",
-                true
+                "seller@gmail.com",
+                true,
+                false
         );
 
-        assertThatThrownBy(() -> sender.send("buyer@example.com", "Buyer", "LIE-1", "123456"))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("MAIL_ENABLED=true");
+        DeliveryOtpSender.OtpDeliveryResult result = sender.deliver(
+                null,
+                "buyer@example.com",
+                "Buyer",
+                "LIE-1",
+                "123456"
+        );
+
+        assertThat(result.emailed()).isFalse();
+        assertThat(result.smsSent()).isFalse();
     }
 
     private static ObjectProvider<JavaMailSender> emptyProvider() {

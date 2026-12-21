@@ -20,11 +20,13 @@ class DeliveryTest {
     @Test
     void assignDispatchAndComplete() {
         Delivery delivery = open();
-        delivery.assign("Ravi Kumar", NOW);
+        UUID driverId = UUID.randomUUID();
+        delivery.assign(driverId, "Ravi Kumar", NOW);
         delivery.dispatch(NOW.plusSeconds(30));
         delivery.complete(NOW.plusSeconds(90));
 
         assertThat(delivery.status()).isEqualTo(DeliveryStatus.DELIVERED);
+        assertThat(delivery.driverUserId()).isEqualTo(driverId);
         assertThat(delivery.driverName()).isEqualTo("Ravi Kumar");
         assertThat(delivery.attempts()).hasSize(1);
     }
@@ -40,7 +42,7 @@ class DeliveryTest {
     @Test
     void verifiesCodOtpBeforeComplete() {
         Delivery delivery = open();
-        delivery.assign("Ravi Kumar", NOW);
+        delivery.assign(UUID.randomUUID(), "Ravi Kumar", NOW);
         delivery.dispatch(NOW.plusSeconds(30));
         String code = "123456";
         delivery.issueCodOtp(

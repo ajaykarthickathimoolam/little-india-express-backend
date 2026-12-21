@@ -3,7 +3,15 @@ package com.littleindiaexpress.delivery.application.port.out;
 public interface DeliveryOtpSender {
 
     /**
-     * @return true when the OTP was emailed to the customer; false when only logged (mail disabled)
+     * Sends the handover OTP to the customer phone (preferred) and email when present.
+     *
+     * @return which channels actually delivered; both false means only logged (dev/local)
      */
-    boolean send(String recipientEmail, String recipientName, String orderNumber, String otpCode);
+    OtpDeliveryResult deliver(String phone, String email, String recipientName, String orderNumber, String otpCode);
+
+    record OtpDeliveryResult(boolean smsSent, boolean emailed) {
+        public boolean anyChannelDelivered() {
+            return smsSent || emailed;
+        }
+    }
 }
