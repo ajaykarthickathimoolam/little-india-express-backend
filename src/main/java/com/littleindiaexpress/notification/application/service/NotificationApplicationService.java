@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.littleindiaexpress.customer.application.port.in.CustomerContact;
 import com.littleindiaexpress.customer.application.port.in.FindCustomerContactUseCase;
+import com.littleindiaexpress.notification.application.dto.NotificationChannelStatus;
 import com.littleindiaexpress.notification.application.dto.NotificationResponse;
 import com.littleindiaexpress.notification.application.port.in.ListNotificationsUseCase;
 import com.littleindiaexpress.notification.application.port.in.ProcessOutboxNotificationUseCase;
@@ -18,8 +19,10 @@ import com.littleindiaexpress.ordering.application.port.in.OrderSnapshot;
 import com.littleindiaexpress.shared.application.event.OutboxMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.util.List;
@@ -41,26 +44,41 @@ public class NotificationApplicationService implements ProcessOutboxNotification
     );
 
     private final NotificationRepository notifications;
-    private final NotificationChannel channel;
+    private final List<NotificationChannel> channels;
     private final FindCustomerContactUseCase customers;
     private final FindOrderUseCase orders;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
+    private final boolean mailEnabled;
+    private final String mailProvider;
+    private final boolean smsEnabled;
+    private final String smsProvider;
 
     public NotificationApplicationService(
             NotificationRepository notifications,
-            NotificationChannel channel,
+            List<NotificationChannel> channels,
             FindCustomerContactUseCase customers,
             FindOrderUseCase orders,
             ObjectMapper objectMapper,
-            Clock clock
+            Clock clock,
+            TransactionTemplate transactionTemplate,
+            @Value("${lie.mail.enabled:false}") boolean mailEnabled,
+            @Value("${lie.mail.provider:smtp}") String mailProvider,
+            @Value("${lie.sms.enabled:false}") boolean smsEnabled,
+            @Value("${lie.sms.provider:twilio}") String smsProvider
     ) {
         this.notifications = notifications;
-        this.channel = channel;
+        this.channels = channels;
         this.customers = customers;
         this.orders = orders;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.transactionTemplate = transactionTemplate;
+        this.mailEnabled = mailEnabled;
+        this.mailProvider = mailProvider;
+        this.smsEnabled = smsEnabled;
+        this.smsProvider = smsProvider;
     }
 
     public boolean supports(String eventType) {
@@ -68,17 +86,12 @@ public class NotificationApplicationService implements ProcessOutboxNotification
     }
 
     @Override
-    @Transactional
     public void process(OutboxMessage message) {
         if (!supports(message.eventType())) {
             return;
         }
-        Optional<Notification> existing = notifications.findBySourceEventId(message.id());
-        if (existing.isPresent() && existing.get().alreadySent()) {
-            return;
-        }
-        Optional<NotificationTemplate> template = notifications.findActiveTemplateByEventType(message.eventType());
-        if (template.isEmpty()) {
+        List<NotificationTemplate> templates = notifications.findActiveTemplatesByEventType(message.eventType());
+        if (templates.isEmpty()) {
             log.debug("No active notification template for {}", message.eventType());
             return;
         }
@@ -93,8 +106,8 @@ public class NotificationApplicationService implements ProcessOutboxNotification
         CustomerContact contact = customerId == null
                 ? null
                 : customers.findByCustomerId(customerId).orElse(null);
-        if (contact == null || contact.email() == null || contact.email().isBlank()) {
-            log.warn("Skipping {} — no recipient email for order {}", message.eventType(), orderNumber);
+        if (contact == null) {
+            log.warn("Skipping {} — no customer contact for order {}", message.eventType(), orderNumber);
             return;
         }
 
@@ -109,13 +122,49 @@ public class NotificationApplicationService implements ProcessOutboxNotification
                 driverName
         );
 
+        RuntimeException failure = null;
+        for (NotificationTemplate template : templates) {
+            String recipient = recipientFor(template.channel(), contact);
+            if (recipient == null) {
+                log.warn("Skipping {} {} — no {} recipient for order {}", message.eventType(), template.channel(), template.channel(), orderNumber);
+                continue;
+            }
+            try {
+                transactionTemplate.executeWithoutResult(status ->
+                        deliver(message, template, recipient, variables, orderId, orderNumber));
+            } catch (RuntimeException exception) {
+                failure = exception;
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    private void deliver(
+            OutboxMessage message,
+            NotificationTemplate template,
+            String recipient,
+            Map<String, String> variables,
+            UUID orderId,
+            String orderNumber
+    ) {
+        Optional<Notification> existing = notifications.findBySourceEventIdAndChannel(message.id(), template.channel());
+        if (existing.isPresent() && existing.get().alreadySent()) {
+            return;
+        }
+        NotificationChannel channel = channels.stream()
+                .filter(candidate -> candidate.supports(template.channel()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("No sender for channel " + template.channel()));
+
         Notification notification = existing.orElseGet(() -> Notification.draft(
                 message.id(),
                 message.eventType(),
-                template.get(),
-                contact.email(),
-                TemplateRenderer.subject(template.get(), variables),
-                TemplateRenderer.body(template.get(), variables),
+                template,
+                recipient,
+                TemplateRenderer.subject(template, variables),
+                TemplateRenderer.body(template, variables),
                 orderId,
                 orderNumber,
                 clock.instant()
@@ -131,7 +180,7 @@ public class NotificationApplicationService implements ProcessOutboxNotification
             notifications.insertAttempt(notification.id(), attempt);
         } catch (RuntimeException exception) {
             NotificationAttempt attempt = notification.markFailed(
-                    exception.getMessage() == null ? "send failed" : exception.getMessage(),
+                    truncate(exception.getMessage() == null ? "send failed" : exception.getMessage()),
                     clock.instant()
             );
             notifications.update(notification);
@@ -144,6 +193,30 @@ public class NotificationApplicationService implements ProcessOutboxNotification
     @Transactional(readOnly = true)
     public List<NotificationResponse> listRecent(int limit) {
         return notifications.findRecent(limit).stream().map(this::toResponse).toList();
+    }
+
+    public NotificationChannelStatus channelStatus() {
+        return new NotificationChannelStatus(
+                mailEnabled,
+                mailEnabled ? mailProvider : "log",
+                smsEnabled,
+                smsEnabled ? smsProvider : "log"
+        );
+    }
+
+    private static String recipientFor(String channel, CustomerContact contact) {
+        if ("SMS".equals(channel)) {
+            return blankToNull(contact.phone());
+        }
+        return blankToNull(contact.email());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static String truncate(String detail) {
+        return detail.length() <= 512 ? detail : detail.substring(0, 512);
     }
 
     private JsonNode readPayload(String payload) {
@@ -168,6 +241,7 @@ public class NotificationApplicationService implements ProcessOutboxNotification
     }
 
     private NotificationResponse toResponse(Notification notification) {
+        NotificationAttempt attempt = notification.latestAttempt();
         return new NotificationResponse(
                 notification.id(),
                 notification.sourceEventId(),
@@ -178,6 +252,7 @@ public class NotificationApplicationService implements ProcessOutboxNotification
                 notification.subject(),
                 notification.body(),
                 notification.status().name(),
+                attempt == null ? null : attempt.detail(),
                 notification.orderId(),
                 notification.orderNumber(),
                 notification.createdAt(),

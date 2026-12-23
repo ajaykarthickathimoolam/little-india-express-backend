@@ -43,21 +43,31 @@ lie:
   outbox:
     poll-delay: ${OUTBOX_POLL_DELAY:PT5S}
   mail:
-    # Gmail SMTP needs an App Password (Google Account → Security → 2-Step Verification → App passwords).
-    # Do not put your normal Gmail password here. Example:
-    #   MAIL_ENABLED=true MAIL_HOST=smtp.gmail.com MAIL_USERNAME=you@gmail.com
-    #   MAIL_PASSWORD=xxxx xxxx xxxx xxxx MAIL_FROM=you@gmail.com
+    # Local/dev can use Gmail SMTP with an App Password. On Render use MAIL_PROVIDER=resend
+    # because outbound SMTP ports are often blocked.
+    #   MAIL_ENABLED=true MAIL_PROVIDER=smtp MAIL_HOST=smtp.gmail.com MAIL_USERNAME=you@gmail.com
+    #   MAIL_PASSWORD=<app-password> MAIL_FROM=you@gmail.com
+    #   MAIL_ENABLED=true MAIL_PROVIDER=resend RESEND_API_KEY=re_xxx MAIL_FROM=orders@yourdomain.com
     enabled: ${MAIL_ENABLED:false}
+    provider: ${MAIL_PROVIDER:smtp}
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     from: ${MAIL_FROM:}
+    resend-api-key: ${RESEND_API_KEY:}
     smtp-auth: ${MAIL_SMTP_AUTH:true}
     starttls: ${MAIL_SMTP_STARTTLS:true}
   sms:
-    # Phone OTP is preferred for delivery handover. Wire a provider later; false logs the code for local/dev.
+    # Phone OTP and order texts. Local/dev logs the message. Production:
+    #   SMS_ENABLED=true SMS_PROVIDER=twilio TWILIO_ACCOUNT_SID=ACxxx TWILIO_AUTH_TOKEN=xxx
+    #   SMS_FROM=+1xxxxxxxxxx SMS_DEFAULT_COUNTRY_CODE=1
     enabled: ${SMS_ENABLED:false}
+    provider: ${SMS_PROVIDER:twilio}
+    from: ${SMS_FROM:}
+    default-country-code: ${SMS_DEFAULT_COUNTRY_CODE:}
+    twilio-account-sid: ${TWILIO_ACCOUNT_SID:}
+    twilio-auth-token: ${TWILIO_AUTH_TOKEN:}
   kafka:
     # Redpanda/Kafka. Keep false unless a broker is running (docker compose or a free cloud cluster).
     enabled: ${KAFKA_ENABLED:false}

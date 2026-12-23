@@ -1,14 +1,12 @@
-package com.littleindiaexpress.notification.infrastructure.channel;
+package com.littleindiaexpress.shared.infrastructure.messaging;
 
-import com.littleindiaexpress.notification.application.port.out.NotificationChannel;
-import com.littleindiaexpress.notification.domain.model.Notification;
+import com.littleindiaexpress.shared.application.messaging.EmailSender;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Primary;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -17,17 +15,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 @Component
-@Primary
-@ConditionalOnProperty(name = "lie.mail.enabled", havingValue = "true")
-public class SmtpNotificationChannel implements NotificationChannel {
+@ConditionalOnExpression("${lie.mail.enabled:false} && '${lie.mail.provider:smtp}'.equals('smtp')")
+public class SmtpEmailSender implements EmailSender {
 
-    private static final Logger log = LoggerFactory.getLogger(SmtpNotificationChannel.class);
+    private static final Logger log = LoggerFactory.getLogger(SmtpEmailSender.class);
 
     private final JavaMailSender mailSender;
     private final String fromAddress;
     private final String mailUsername;
 
-    public SmtpNotificationChannel(
+    public SmtpEmailSender(
             JavaMailSender mailSender,
             @Value("${lie.mail.from:}") String fromAddress,
             @Value("${lie.mail.username:}") String mailUsername
@@ -38,33 +35,25 @@ public class SmtpNotificationChannel implements NotificationChannel {
     }
 
     @Override
-    public String send(Notification notification) {
+    public SendResult send(String to, String subject, String body) {
         String from = resolveFromAddress();
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
             helper.setFrom(from);
-            helper.setTo(notification.recipient());
-            helper.setSubject(notification.subject());
-            helper.setText(notification.body(), false);
+            helper.setTo(to);
+            helper.setSubject(subject);
+            helper.setText(body, false);
             mailSender.send(message);
-            return "smtp:" + notification.id();
+            return new SendResult(true, "smtp:" + to);
         } catch (MailAuthenticationException exception) {
-            log.error(
-                    "SMTP auth failed for {} (from={}). Use a Gmail App Password, not your normal login password.",
-                    notification.recipient(),
-                    from
-            );
+            log.error("SMTP auth failed for {} (from={}). Use a Gmail App Password.", to, from);
             throw new IllegalStateException(
-                    "Gmail SMTP authentication failed. Set MAIL_PASSWORD to a Google App Password "
-                            + "(Google Account → Security → App passwords), and MAIL_FROM to the same Gmail address.",
+                    "SMTP authentication failed. Set MAIL_PASSWORD to the provider app password and MAIL_FROM to the sending address.",
                     exception
             );
-        } catch (MessagingException | MailException exception) {
-            throw new IllegalStateException(
-                    "Could not send email to " + notification.recipient() + ": " + exception.getMessage(),
-                    exception
-            );
+        } catch (MessagingException | MailException | IllegalArgumentException exception) {
+            throw new IllegalStateException("Could not send email to " + to + ": " + exception.getMessage(), exception);
         }
     }
 
@@ -76,6 +65,6 @@ public class SmtpNotificationChannel implements NotificationChannel {
         if (StringUtils.hasText(mailUsername) && mailUsername.contains("@")) {
             return mailUsername.trim();
         }
-        return StringUtils.hasText(fromAddress) ? fromAddress.trim() : "noreply@littleindiaexpress.local";
+        throw new IllegalStateException("MAIL_FROM or MAIL_USERNAME must be a real sending address");
     }
 }

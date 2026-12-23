@@ -10,9 +10,9 @@ import java.util.UUID;
 
 public interface NotificationRepository {
 
-    Optional<NotificationTemplate> findActiveTemplateByEventType(String eventType);
+    List<NotificationTemplate> findActiveTemplatesByEventType(String eventType);
 
-    Optional<Notification> findBySourceEventId(UUID sourceEventId);
+    Optional<Notification> findBySourceEventIdAndChannel(UUID sourceEventId, String channel);
 
     void insert(Notification notification);
 
