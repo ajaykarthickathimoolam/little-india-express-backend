@@ -9,9 +9,13 @@ RUN mvn -B -DskipTests package \
 # Run
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
-RUN groupadd --system app && useradd --system --gid app app
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system app && useradd --system --gid app app
 COPY --from=build /app/app.jar /app/app.jar
 USER app
+# Lightsail Compose overrides this with JAVA_OPTS=-Xms256m -Xmx512m
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
