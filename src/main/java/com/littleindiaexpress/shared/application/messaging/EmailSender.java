@@ -8,6 +8,15 @@ public interface EmailSender {
      */
     SendResult send(String to, String subject, String body);
 
+    /**
+     * Sends a designed email with a plain text version for apps that do not show HTML.
+     *
+     * @param html a page from {@link EmailLayout}; providers attach the logo it refers to
+     */
+    default SendResult send(String to, String subject, String text, String html) {
+        return send(to, subject, text);
+    }
+
     record SendResult(boolean delivered, String detail) {
     }
 }

@@ -1,5 +1,6 @@
 package com.littleindiaexpress.shared.infrastructure.messaging;
 
+import com.littleindiaexpress.shared.application.messaging.EmailLayout;
 import com.littleindiaexpress.shared.application.messaging.EmailSender;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -7,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -36,14 +38,24 @@ public class SmtpEmailSender implements EmailSender {
 
     @Override
     public SendResult send(String to, String subject, String body) {
+        return send(to, subject, body, null);
+    }
+
+    @Override
+    public SendResult send(String to, String subject, String text, String html) {
         String from = resolveFromAddress();
         try {
             MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+            MimeMessageHelper helper = new MimeMessageHelper(message, html != null, "UTF-8");
             helper.setFrom(from);
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(body, false);
+            if (html == null) {
+                helper.setText(text, false);
+            } else {
+                helper.setText(text, html);
+                helper.addInline(EmailLayout.LOGO_CONTENT_ID, new ClassPathResource(EmailLayout.LOGO_RESOURCE), "image/jpeg");
+            }
             mailSender.send(message);
             return new SendResult(true, "smtp:" + to);
         } catch (MailAuthenticationException exception) {

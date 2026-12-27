@@ -41,6 +41,7 @@ public record OrderSnapshot(
             String productName,
             String variantLabel,
             int quantity,
+            long lineTotalMinor,
             UUID reservationId
     ) {
     }

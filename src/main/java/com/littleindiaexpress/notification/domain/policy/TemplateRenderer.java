@@ -36,7 +36,7 @@ public final class TemplateRenderer {
         return template.renderBody(variables);
     }
 
-    private static String formatMoney(Long amountMinor, String currency) {
+    public static String formatMoney(Long amountMinor, String currency) {
         if (amountMinor == null) {
             return "";
         }

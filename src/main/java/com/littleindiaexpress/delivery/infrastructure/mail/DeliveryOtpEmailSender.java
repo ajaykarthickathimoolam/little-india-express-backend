@@ -1,10 +1,12 @@
 package com.littleindiaexpress.delivery.infrastructure.mail;
 
 import com.littleindiaexpress.delivery.application.port.out.DeliveryOtpSender;
+import com.littleindiaexpress.shared.application.messaging.EmailLayout;
 import com.littleindiaexpress.shared.application.messaging.EmailSender;
 import com.littleindiaexpress.shared.application.messaging.SmsSender;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -14,10 +16,16 @@ public class DeliveryOtpEmailSender implements DeliveryOtpSender {
 
     private final SmsSender smsSender;
     private final EmailSender emailSender;
+    private final String storeUrl;
 
-    public DeliveryOtpEmailSender(SmsSender smsSender, EmailSender emailSender) {
+    public DeliveryOtpEmailSender(
+            SmsSender smsSender,
+            EmailSender emailSender,
+            @Value("${lie.store-url}") String storeUrl
+    ) {
         this.smsSender = smsSender;
         this.emailSender = emailSender;
+        this.storeUrl = storeUrl;
     }
 
     @Override
@@ -67,7 +75,8 @@ public class DeliveryOtpEmailSender implements DeliveryOtpSender {
                 + "Share this code with the delivery person to confirm handover.\n\n"
                 + "This code expires in 15 minutes.\n";
         try {
-            EmailSender.SendResult result = emailSender.send(recipientEmail, subject, body);
+            EmailSender.SendResult result = emailSender.send(
+                    recipientEmail, subject, body, html(recipientName, orderNumber, otpCode));
             if (!result.delivered()) {
                 log.warn("Delivery OTP email not delivered. to={} order={} detail={}", recipientEmail, orderNumber, result.detail());
             }
@@ -76,5 +85,24 @@ public class DeliveryOtpEmailSender implements DeliveryOtpSender {
             log.error("Could not email delivery OTP to={} order={}: {}", recipientEmail, orderNumber, exception.getMessage());
             return false;
         }
+    }
+
+    private String html(String recipientName, String orderNumber, String otpCode) {
+        // Letter spacing, not real spaces, so the code still copies as one number.
+        String card = """
+                <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#5C6470;text-align:center;">Your code</p>
+                <p style="margin:6px 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:42px;font-weight:bold;line-height:50px;letter-spacing:8px;color:#0B1F4A;text-align:center;">%s</p>
+                <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:20px;color:#5C6470;text-align:center;">Expires in 15 minutes</p>
+                """.formatted(EmailLayout.escape(otpCode));
+        return EmailLayout.render(
+                storeUrl,
+                EmailLayout.Tone.GOOD,
+                "Delivery code",
+                "Your delivery code",
+                "Hi " + recipientName + ", this code is for order " + orderNumber
+                        + ". Share it only with your driver at the door.",
+                card,
+                null
+        );
     }
 }

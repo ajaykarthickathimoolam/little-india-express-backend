@@ -10,13 +10,16 @@ import org.springframework.stereotype.Component;
 public class EmailNotificationChannel implements NotificationChannel {
 
     private final EmailSender emailSender;
+    private final OrderEmailComposer composer;
     private final boolean mailEnabled;
 
     public EmailNotificationChannel(
             EmailSender emailSender,
+            OrderEmailComposer composer,
             @Value("${lie.mail.enabled:false}") boolean mailEnabled
     ) {
         this.emailSender = emailSender;
+        this.composer = composer;
         this.mailEnabled = mailEnabled;
     }
 
@@ -30,7 +33,8 @@ public class EmailNotificationChannel implements NotificationChannel {
         EmailSender.SendResult result = emailSender.send(
                 notification.recipient(),
                 notification.subject(),
-                notification.body()
+                notification.body(),
+                composer.compose(notification)
         );
         if (mailEnabled && !result.delivered()) {
             throw new IllegalStateException(result.detail());

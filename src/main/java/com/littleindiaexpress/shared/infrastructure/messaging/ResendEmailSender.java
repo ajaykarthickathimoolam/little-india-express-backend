@@ -1,14 +1,20 @@
 package com.littleindiaexpress.shared.infrastructure.messaging;
 
+import com.littleindiaexpress.shared.application.messaging.EmailLayout;
 import com.littleindiaexpress.shared.application.messaging.EmailSender;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,17 +44,30 @@ public class ResendEmailSender implements EmailSender {
 
     @Override
     public SendResult send(String to, String subject, String body) {
+        return send(to, subject, body, null);
+    }
+
+    @Override
+    public SendResult send(String to, String subject, String text, String html) {
+        Map<String, Object> email = new LinkedHashMap<>();
+        email.put("from", fromAddress);
+        email.put("to", List.of(to));
+        email.put("subject", subject);
+        email.put("text", text);
+        if (html != null) {
+            email.put("html", html);
+            email.put("attachments", List.of(Map.of(
+                    "filename", "logo.jpg",
+                    "content", logoBase64(),
+                    "content_id", EmailLayout.LOGO_CONTENT_ID
+            )));
+        }
         try {
             restClient.post()
                     .uri("/emails")
                     .contentType(MediaType.APPLICATION_JSON)
                     .header("Authorization", "Bearer " + apiKey)
-                    .body(Map.of(
-                            "from", fromAddress,
-                            "to", List.of(to),
-                            "subject", subject,
-                            "text", body
-                    ))
+                    .body(email)
                     .retrieve()
                     .toBodilessEntity();
             return new SendResult(true, "resend:" + to);
@@ -57,6 +76,14 @@ public class ResendEmailSender implements EmailSender {
                     "Resend rejected email to " + to + ": " + exception.getStatusCode() + " " + exception.getResponseBodyAsString(),
                     exception
             );
+        }
+    }
+
+    private static String logoBase64() {
+        try {
+            return Base64.getEncoder().encodeToString(new ClassPathResource(EmailLayout.LOGO_RESOURCE).getContentAsByteArray());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
         }
     }
 }

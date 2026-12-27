@@ -318,6 +318,7 @@ public class OrderingApplicationService
                                 line.productName(),
                                 line.variantLabel(),
                                 line.quantity(),
+                                line.lineTotal().amountMinor(),
                                 line.reservationId()
                         ))
                         .toList()

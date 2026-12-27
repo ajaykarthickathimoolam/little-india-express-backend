@@ -10,6 +10,7 @@ import com.littleindiaexpress.notification.domain.model.Notification;
 import com.littleindiaexpress.notification.domain.model.NotificationStatus;
 import com.littleindiaexpress.notification.domain.model.NotificationTemplate;
 import com.littleindiaexpress.ordering.application.port.in.FindOrderUseCase;
+import com.littleindiaexpress.ordering.application.port.in.OrderSnapshot;
 import com.littleindiaexpress.shared.application.event.OutboxMessage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -76,6 +77,31 @@ class NotificationFailureIsolationTest {
         assertThat(definition.getValue().getPropagationBehavior())
                 .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         verify(transactions, never()).rollback(any());
+    }
+
+    @Test
+    void cancelledOrderSendsOneEmailToTheCustomerOnTheOrder() {
+        UUID customerId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        NotificationRepository notifications = mock(NotificationRepository.class);
+        FindCustomerContactUseCase customers = mock(FindCustomerContactUseCase.class);
+        FindOrderUseCase orders = mock(FindOrderUseCase.class);
+        when(notifications.findActiveTemplatesByEventType("OrderCancelled")).thenReturn(List.of(template("EMAIL")));
+        when(orders.findOrder(orderId)).thenReturn(Optional.of(new OrderSnapshot(
+                orderId, "LIE-1", customerId, UUID.randomUUID(), "CANCELLED", 1000, "USD", null, List.of())));
+        when(customers.findByCustomerId(customerId))
+                .thenReturn(Optional.of(new CustomerContact(customerId, "Asha", "asha@example.com", null)));
+        NotificationApplicationService service = new NotificationApplicationService(
+                notifications, List.of(channel("EMAIL", false)), customers, orders, new ObjectMapper(),
+                Clock.systemUTC(), mock(PlatformTransactionManager.class), true, "smtp", false, "twilio");
+
+        service.process(new OutboxMessage(UUID.randomUUID(), "Order", "1", "OrderCancelled",
+                "{\"orderId\":\"" + orderId + "\",\"orderNumber\":\"LIE-1\"}", Instant.now()));
+
+        ArgumentCaptor<Notification> saved = ArgumentCaptor.forClass(Notification.class);
+        verify(notifications, times(1)).update(saved.capture());
+        assertThat(saved.getValue().recipient()).isEqualTo("asha@example.com");
+        assertThat(saved.getValue().status()).isEqualTo(NotificationStatus.SENT);
     }
 
     private static NotificationTemplate template(String channel) {

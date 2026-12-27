@@ -40,6 +40,7 @@ public class NotificationApplicationService implements ProcessOutboxNotification
     private static final Set<String> SUPPORTED = Set.of(
             "OrderPlaced",
             "OrderConfirmed",
+            "OrderCancelled",
             "DeliveryDispatched",
             "DeliveryCompleted",
             "DeliveryFailed"
