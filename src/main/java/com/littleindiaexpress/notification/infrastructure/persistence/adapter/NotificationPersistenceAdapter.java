@@ -38,13 +38,13 @@ public class NotificationPersistenceAdapter implements NotificationRepository {
     }
 
     @Override
-    public Optional<NotificationTemplate> findActiveTemplateByEventType(String eventType) {
-        return templates.findByEventTypeAndActiveTrue(eventType).map(this::toDomain);
+    public List<NotificationTemplate> findActiveTemplatesByEventType(String eventType) {
+        return templates.findByEventTypeAndActiveTrue(eventType).stream().map(this::toDomain).toList();
     }
 
     @Override
-    public Optional<Notification> findBySourceEventId(UUID sourceEventId) {
-        return notifications.findBySourceEventId(sourceEventId)
+    public Optional<Notification> findBySourceEventIdAndChannel(UUID sourceEventId, String channel) {
+        return notifications.findBySourceEventIdAndChannel(sourceEventId, channel)
                 .map(entity -> withAttempts(List.of(entity)).get(0));
     }
 

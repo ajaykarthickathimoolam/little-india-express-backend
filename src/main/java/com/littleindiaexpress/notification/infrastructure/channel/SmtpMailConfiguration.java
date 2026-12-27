@@ -1,7 +1,7 @@
 package com.littleindiaexpress.notification.infrastructure.channel;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -11,7 +11,7 @@ import org.springframework.util.StringUtils;
 import java.util.Properties;
 
 @Configuration
-@ConditionalOnProperty(name = "lie.mail.enabled", havingValue = "true")
+@ConditionalOnExpression("${lie.mail.enabled:false} && '${lie.mail.provider:smtp}'.equals('smtp')")
 public class SmtpMailConfiguration {
 
     @Bean

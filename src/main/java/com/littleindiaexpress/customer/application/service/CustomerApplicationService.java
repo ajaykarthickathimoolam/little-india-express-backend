@@ -14,10 +14,13 @@ import com.littleindiaexpress.customer.application.port.in.FindDeliveryAddressUs
 import com.littleindiaexpress.customer.application.port.in.ManageCustomerUseCase;
 import com.littleindiaexpress.customer.application.port.out.AddressRepository;
 import com.littleindiaexpress.customer.application.port.out.CustomerRepository;
+import com.littleindiaexpress.customer.domain.exception.InvalidCustomerStateException;
 import com.littleindiaexpress.customer.domain.model.Address;
 import com.littleindiaexpress.customer.domain.model.Customer;
 import com.littleindiaexpress.customer.domain.policy.AddressOwnershipPolicy;
+import com.littleindiaexpress.shared.application.messaging.PhoneNumbers;
 import com.littleindiaexpress.shared.kernel.exception.ResourceNotFoundException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,11 +38,18 @@ public class CustomerApplicationService
     private final AddressRepository addresses;
     private final AddressOwnershipPolicy ownership = new AddressOwnershipPolicy();
     private final Clock clock;
+    private final String defaultCountryCode;
 
-    public CustomerApplicationService(CustomerRepository customers, AddressRepository addresses, Clock clock) {
+    public CustomerApplicationService(
+            CustomerRepository customers,
+            AddressRepository addresses,
+            Clock clock,
+            @Value("${lie.sms.default-country-code:}") String defaultCountryCode
+    ) {
         this.customers = customers;
         this.addresses = addresses;
         this.clock = clock;
+        this.defaultCountryCode = defaultCountryCode;
     }
 
     @Override
@@ -65,7 +75,7 @@ public class CustomerApplicationService
                 command.userId(),
                 command.fullName(),
                 command.email(),
-                command.phone(),
+                validPhone(command.phone()),
                 clock.instant()
         ));
     }
@@ -79,7 +89,8 @@ public class CustomerApplicationService
     @Override
     @Transactional
     public CustomerProfileResponse updateProfile(UUID userId, UpdateProfileCommand command) {
-        Customer updated = requireCustomer(userId).withContact(command.fullName(), command.phone(), clock.instant());
+        Customer updated = requireCustomer(userId)
+                .withContact(command.fullName(), validPhone(command.phone()), clock.instant());
         customers.save(updated);
         return toProfile(updated);
     }
@@ -150,6 +161,15 @@ public class CustomerApplicationService
                         customer.phone()
                 ))
                 .toList();
+    }
+
+    private String validPhone(String phone) {
+        String normalized = PhoneNumbers.normalize(phone, defaultCountryCode);
+        if (normalized == null) {
+            throw new InvalidCustomerStateException(
+                    "Enter a valid phone number. Start with + and the country code if it is not a local number.");
+        }
+        return normalized;
     }
 
     private Customer requireCustomer(UUID userId) {

@@ -5,6 +5,7 @@ import com.littleindiaexpress.delivery.api.request.CompleteDeliveryRequest;
 import com.littleindiaexpress.delivery.api.request.FailDeliveryRequest;
 import com.littleindiaexpress.delivery.application.dto.DeliveryResponse;
 import com.littleindiaexpress.delivery.application.dto.DeliverySummaryResponse;
+import com.littleindiaexpress.delivery.application.dto.OtpStatusResponse;
 import com.littleindiaexpress.delivery.application.port.in.ManageDeliveryUseCase;
 import com.littleindiaexpress.identity.application.port.in.DeliveryDriverSummary;
 import com.littleindiaexpress.shared.infrastructure.web.CurrentUser;
@@ -88,7 +89,12 @@ public class AdminDeliveryController {
     ) {
         DeliveryResponse existing = deliveries.get(deliveryId);
         ensureCanOperate(existing);
-        return deliveries.complete(deliveryId, request == null ? null : request.otp());
+        return deliveries.complete(
+                deliveryId,
+                request == null ? null : request.otp(),
+                request != null && Boolean.TRUE.equals(request.cashCollected()),
+                CurrentUser.id()
+        );
     }
 
     @PostMapping("/{deliveryId}/otp/resend")
@@ -96,6 +102,18 @@ public class AdminDeliveryController {
         DeliveryResponse existing = deliveries.get(deliveryId);
         ensureCanOperate(existing);
         return deliveries.resendCodOtp(deliveryId);
+    }
+
+    @GetMapping("/{deliveryId}/otp/status")
+    public OtpStatusResponse otpStatus(@PathVariable UUID deliveryId) {
+        ensureCanView(deliveries.get(deliveryId));
+        return deliveries.otpStatus(deliveryId);
+    }
+
+    @PostMapping("/{deliveryId}/otp/store-code")
+    public DeliveryResponse issueStoreOtp(@PathVariable UUID deliveryId) {
+        requireAdminOrManager();
+        return deliveries.issueOtpForStore(deliveryId, CurrentUser.id());
     }
 
     @PostMapping("/{deliveryId}/fail")

@@ -143,6 +143,7 @@ public class CartApplicationService implements ManageCartUseCase, CartContentsUs
             issue = "NOT_ENOUGH_STOCK";
         }
         Long unitPrice = price == null ? null : price.amountMinor();
+        Long compareAt = price == null ? null : price.compareAtMinor();
         return new CartItemResponse(
                 item.variantId(),
                 variant == null ? null : variant.productId(),
@@ -152,6 +153,7 @@ public class CartApplicationService implements ManageCartUseCase, CartContentsUs
                 variant == null ? null : variant.imageUrl(),
                 item.quantity(),
                 unitPrice,
+                compareAt,
                 unitPrice == null ? null : unitPrice * item.quantity(),
                 available,
                 issue

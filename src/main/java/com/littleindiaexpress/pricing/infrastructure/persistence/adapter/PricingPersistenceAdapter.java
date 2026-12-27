@@ -64,6 +64,7 @@ public class PricingPersistenceAdapter implements PriceRepository {
                 opened.priceListId(),
                 opened.variantId(),
                 opened.price().amountMinor(),
+                opened.compareAtMinor(),
                 opened.price().currency(),
                 opened.effectiveFrom(),
                 opened.effectiveTo(),
@@ -77,6 +78,7 @@ public class PricingPersistenceAdapter implements PriceRepository {
                 entity.getPriceListId(),
                 entity.getVariantId(),
                 new Money(entity.getAmountMinor(), entity.getCurrency()),
+                entity.getCompareAtMinor(),
                 entity.getEffectiveFrom(),
                 entity.getEffectiveTo()
         );

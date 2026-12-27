@@ -11,6 +11,7 @@ public record ProductResponse(
         String description,
         String imageUrl,
         String status,
-        List<VariantResponse> variants
+        List<VariantResponse> variants,
+        List<ComboItemResponse> comboItems
 ) {
 }

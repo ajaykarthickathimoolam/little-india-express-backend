@@ -53,9 +53,12 @@ public class PricingApplicationService implements GetCurrentPricesUseCase, SetPr
 
     @Override
     @Transactional
-    public PriceResponse setPrice(UUID variantId, long amountMinor) {
+    public PriceResponse setPrice(UUID variantId, long amountMinor, Long compareAtMinor) {
         if (amountMinor <= 0) {
             throw new InvalidPriceException("Price must be greater than zero");
+        }
+        if (compareAtMinor != null && compareAtMinor <= amountMinor) {
+            throw new InvalidPriceException("Compare-at price must be higher than the selling price");
         }
         if (variants.findVariant(variantId).isEmpty()) {
             throw new ResourceNotFoundException("Variant " + variantId + " was not found");
@@ -67,6 +70,7 @@ public class PricingApplicationService implements GetCurrentPricesUseCase, SetPr
                 priceListId,
                 variantId,
                 Money.usd(amountMinor),
+                compareAtMinor,
                 clock.instant()
         );
         change.closed().ifPresent(prices::close);
@@ -84,6 +88,7 @@ public class PricingApplicationService implements GetCurrentPricesUseCase, SetPr
         return new PriceResponse(
                 price.variantId(),
                 price.price().amountMinor(),
+                price.compareAtMinor(),
                 price.price().currency(),
                 price.effectiveFrom()
         );

@@ -10,4 +10,6 @@ public interface BrowseCatalogueUseCase {
     List<CategoryResponse> categories();
 
     List<ProductResponse> publishedProducts(String categorySlug);
+
+    List<ProductResponse> searchPublished(String query, String categorySlug);
 }

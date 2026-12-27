@@ -13,6 +13,7 @@ public record NotificationResponse(
         String subject,
         String body,
         String status,
+        String detail,
         UUID orderId,
         String orderNumber,
         Instant createdAt,

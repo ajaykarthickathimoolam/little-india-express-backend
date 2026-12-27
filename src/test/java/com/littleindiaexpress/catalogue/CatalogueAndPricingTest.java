@@ -73,6 +73,7 @@ class CatalogueAndPricingTest {
         mockMvc.perform(get("/api/v1/pricing/prices").param("variantIds", variantId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].amountMinor").value(1199))
+                .andExpect(jsonPath("$[0].compareAtMinor").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$[0].currency").value("USD"));
 
         Integer history = jdbcTemplate.queryForObject(
@@ -88,6 +89,42 @@ class CatalogueAndPricingTest {
                         + "and aggregate_id in (?, ?)",
                 Integer.class, productId, variantId);
         assertThat(events).isEqualTo(3);
+    }
+
+    @Test
+    void adminCanSetAndClearACompareAtSalePrice() throws Exception {
+        String suffix = shortId();
+        String categoryId = createCategory("Sale " + suffix);
+        String productId = createProduct(categoryId, "Sale Rice " + suffix);
+        String variantId = addVariant(productId, "SALE-" + suffix, "5 kg");
+
+        mockMvc.perform(put("/api/v1/admin/pricing/variants/{id}/price", variantId)
+                        .with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountMinor\":999,\"compareAtMinor\":999}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_PRICE"));
+
+        mockMvc.perform(put("/api/v1/admin/pricing/variants/{id}/price", variantId)
+                        .with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountMinor\":999,\"compareAtMinor\":1299}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amountMinor").value(999))
+                .andExpect(jsonPath("$.compareAtMinor").value(1299));
+
+        mockMvc.perform(get("/api/v1/pricing/prices").param("variantIds", variantId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].amountMinor").value(999))
+                .andExpect(jsonPath("$[0].compareAtMinor").value(1299));
+
+        mockMvc.perform(put("/api/v1/admin/pricing/variants/{id}/price", variantId)
+                        .with(admin())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amountMinor\":999}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amountMinor").value(999))
+                .andExpect(jsonPath("$.compareAtMinor").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

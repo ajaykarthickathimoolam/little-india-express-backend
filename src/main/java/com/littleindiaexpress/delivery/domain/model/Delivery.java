@@ -2,12 +2,17 @@ package com.littleindiaexpress.delivery.domain.model;
 
 import com.littleindiaexpress.delivery.domain.exception.InvalidDeliveryStateException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 public final class Delivery {
+
+    public static final int MAX_OTP_ATTEMPTS = 5;
+    public static final int MAX_OTP_SENDS = 5;
+    public static final Duration OTP_RESEND_COOLDOWN = Duration.ofSeconds(60);
 
     private final UUID id;
     private final UUID orderId;
@@ -29,6 +34,8 @@ public final class Delivery {
     private Instant codOtpExpiresAt;
     private Instant codOtpVerifiedAt;
     private Instant codOtpSentAt;
+    private int codOtpFailedAttempts;
+    private OtpSend otpSend;
 
     private Delivery(
             UUID id,
@@ -50,6 +57,8 @@ public final class Delivery {
             Instant codOtpExpiresAt,
             Instant codOtpVerifiedAt,
             Instant codOtpSentAt,
+            int codOtpFailedAttempts,
+            OtpSend otpSend,
             List<DeliveryAttempt> attempts
     ) {
         this.id = id;
@@ -71,6 +80,8 @@ public final class Delivery {
         this.codOtpExpiresAt = codOtpExpiresAt;
         this.codOtpVerifiedAt = codOtpVerifiedAt;
         this.codOtpSentAt = codOtpSentAt;
+        this.codOtpFailedAttempts = Math.max(codOtpFailedAttempts, 0);
+        this.otpSend = otpSend == null ? OtpSend.NONE : otpSend;
         this.attempts = new ArrayList<>(attempts);
     }
 
@@ -105,6 +116,8 @@ public final class Delivery {
                 null,
                 null,
                 null,
+                0,
+                OtpSend.NONE,
                 List.of()
         );
     }
@@ -129,18 +142,20 @@ public final class Delivery {
             Instant codOtpExpiresAt,
             Instant codOtpVerifiedAt,
             Instant codOtpSentAt,
+            int codOtpFailedAttempts,
+            OtpSend otpSend,
             List<DeliveryAttempt> attempts
     ) {
         return new Delivery(
                 id, orderId, orderNumber, fulfilmentId, status, address, driverUserId, driverName, failureReason,
                 version, createdAt, updatedAt, assignedAt, dispatchedAt, completedAt,
-                codOtpHash, codOtpExpiresAt, codOtpVerifiedAt, codOtpSentAt, attempts
+                codOtpHash, codOtpExpiresAt, codOtpVerifiedAt, codOtpSentAt, codOtpFailedAttempts, otpSend, attempts
         );
     }
 
     public void assign(UUID driverUser, String driver, Instant now) {
-        if (status.isTerminal()) {
-            throw new InvalidDeliveryStateException("This delivery is already finished");
+        if (status != DeliveryStatus.PENDING_ASSIGNMENT && status != DeliveryStatus.ASSIGNED) {
+            throw new InvalidDeliveryStateException("A driver can be assigned only before the order goes out");
         }
         if (driverUser == null) {
             throw new InvalidDeliveryStateException("A driver account is required");
@@ -176,7 +191,37 @@ public final class Delivery {
         codOtpExpiresAt = expiresAt;
         codOtpSentAt = sentAt;
         codOtpVerifiedAt = null;
+        codOtpFailedAttempts = 0;
+        otpSend = new OtpSend(otpSend.count(), null, false);
         updatedAt = now;
+    }
+
+    /** Each resend costs a message and resets the wrong-code counter, so both the pace and the total are capped. */
+    public void assertCanResendOtp(Instant now) {
+        if (status != DeliveryStatus.OUT_FOR_DELIVERY) {
+            throw new InvalidDeliveryStateException("OTP can only be resent while the order is out for delivery");
+        }
+        if (otpSend.count() >= MAX_OTP_SENDS) {
+            throw new InvalidDeliveryStateException(
+                    "This order has reached its OTP limit. Ask the store to give the customer a code.");
+        }
+        Instant availableAt = otpResendAvailableAt();
+        if (availableAt != null && availableAt.isAfter(now)) {
+            long seconds = Math.max(Duration.between(now, availableAt).toSeconds(), 1);
+            throw new InvalidDeliveryStateException("Wait " + seconds + " seconds before resending the OTP");
+        }
+    }
+
+    public void recordOtpSend(String smsMessageId, boolean emailed) {
+        otpSend = new OtpSend(otpSend.count() + 1, smsMessageId, emailed);
+    }
+
+    public Instant otpResendAvailableAt() {
+        return codOtpSentAt == null ? null : codOtpSentAt.plus(OTP_RESEND_COOLDOWN);
+    }
+
+    public int otpResendsRemaining() {
+        return Math.max(MAX_OTP_SENDS - otpSend.count(), 0);
     }
 
     public void verifyCodOtp(String presentedHash, Instant now) {
@@ -189,11 +234,23 @@ public final class Delivery {
         if (codOtpExpiresAt == null || !codOtpExpiresAt.isAfter(now)) {
             throw new InvalidDeliveryStateException("The delivery OTP has expired. Resend a new code.");
         }
+        if (codOtpFailedAttempts >= MAX_OTP_ATTEMPTS) {
+            throw new InvalidDeliveryStateException("Too many incorrect OTP attempts. Resend a new code.");
+        }
         if (presentedHash == null || !codOtpHash.equals(presentedHash)) {
+            codOtpFailedAttempts += 1;
+            updatedAt = now;
+            if (codOtpFailedAttempts >= MAX_OTP_ATTEMPTS) {
+                throw new InvalidDeliveryStateException("Too many incorrect OTP attempts. Resend a new code.");
+            }
             throw new InvalidDeliveryStateException("That delivery OTP is incorrect");
         }
         codOtpVerifiedAt = now;
         updatedAt = now;
+    }
+
+    public int otpAttemptsRemaining() {
+        return Math.max(MAX_OTP_ATTEMPTS - codOtpFailedAttempts, 0);
     }
 
     public boolean hasActiveCodOtp(Instant now) {
@@ -304,6 +361,14 @@ public final class Delivery {
 
     public Instant codOtpSentAt() {
         return codOtpSentAt;
+    }
+
+    public int codOtpFailedAttempts() {
+        return codOtpFailedAttempts;
+    }
+
+    public OtpSend otpSend() {
+        return otpSend;
     }
 
     public List<DeliveryAttempt> attempts() {

@@ -17,7 +17,7 @@ public class NotificationTemplateEntity {
     @Column(nullable = false, unique = true, length = 64)
     private String code;
 
-    @Column(name = "event_type", nullable = false, unique = true, length = 64)
+    @Column(name = "event_type", nullable = false, length = 64)
     private String eventType;
 
     @Column(nullable = false, length = 16)

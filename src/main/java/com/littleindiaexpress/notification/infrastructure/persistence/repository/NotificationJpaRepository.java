@@ -10,7 +10,7 @@ import java.util.UUID;
 
 public interface NotificationJpaRepository extends JpaRepository<NotificationEntity, UUID> {
 
-    Optional<NotificationEntity> findBySourceEventId(UUID sourceEventId);
+    Optional<NotificationEntity> findBySourceEventIdAndChannel(UUID sourceEventId, String channel);
 
     List<NotificationEntity> findAllByOrderByCreatedAtDesc(Limit limit);
 }

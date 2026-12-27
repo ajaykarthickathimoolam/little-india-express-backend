@@ -14,10 +14,19 @@ public record DeliveryResponse(
         String driverName,
         String failureReason,
         String paymentMethod,
+        Long amountDueMinor,
+        String currency,
+        /** Handover OTP is required before every delivery can be marked delivered. */
         boolean codOtpRequired,
+        /** COD only: driver must confirm cash was collected before mark delivered. */
+        boolean cashCollectedRequired,
         boolean codOtpSent,
         boolean codOtpEmailed,
-        /** Dev/local only: present after dispatch/resend when SMTP is off. Never set when OTP was emailed. */
+        boolean otpSmsSent,
+        int otpAttemptsRemaining,
+        int otpResendsRemaining,
+        Instant otpResendAvailableAt,
+        /** Only set when a store admin asks for a code to give the customer. Drivers never receive it. */
         String codOtpCode,
         Instant codOtpExpiresAt,
         Instant createdAt,
@@ -26,6 +35,7 @@ public record DeliveryResponse(
         Instant dispatchedAt,
         Instant completedAt,
         Address address,
+        List<Line> lines,
         List<Attempt> attempts
 ) {
 
@@ -37,6 +47,14 @@ public record DeliveryResponse(
             String city,
             String region,
             String postalCode
+    ) {
+    }
+
+    public record Line(
+            String productName,
+            String variantLabel,
+            String sku,
+            int quantity
     ) {
     }
 

@@ -17,13 +17,14 @@ public final class PriceSchedule {
             UUID priceListId,
             UUID variantId,
             Money amount,
+            Long compareAtMinor,
             Instant now
     ) {
-        if (current.isPresent() && current.get().price().equals(amount)) {
+        if (current.isPresent() && current.get().sameOffer(amount, compareAtMinor)) {
             throw new InvalidPriceException("The variant already has this price");
         }
         Optional<VariantPrice> closed = current.map(price -> price.closeAt(now));
-        VariantPrice opened = new VariantPrice(newPriceId, priceListId, variantId, amount, now, null);
+        VariantPrice opened = new VariantPrice(newPriceId, priceListId, variantId, amount, compareAtMinor, now, null);
         PriceChanged event = new PriceChanged(
                 UUID.randomUUID(),
                 now,

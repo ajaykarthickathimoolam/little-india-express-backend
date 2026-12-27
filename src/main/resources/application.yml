@@ -13,6 +13,14 @@ spring:
       hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
+  http:
+    client:
+      # A stuck SMS or email provider must not hold up a delivery.
+      connect-timeout: 5s
+      read-timeout: 10s
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
 
 server:
   # Render injects PORT; keep SERVER_PORT for local overrides
@@ -40,12 +48,40 @@ lie:
   outbox:
     poll-delay: ${OUTBOX_POLL_DELAY:PT5S}
   mail:
-    # Set MAIL_ENABLED=true plus MAIL_HOST/USERNAME/PASSWORD to send real email (orders + COD OTP).
+    # Local/dev can use Gmail SMTP with an App Password. On Render use MAIL_PROVIDER=resend
+    # because outbound SMTP ports are often blocked.
+    #   MAIL_ENABLED=true MAIL_PROVIDER=smtp MAIL_HOST=smtp.gmail.com MAIL_USERNAME=you@gmail.com
+    #   MAIL_PASSWORD=<app-password> MAIL_FROM=you@gmail.com
+    #   MAIL_ENABLED=true MAIL_PROVIDER=resend RESEND_API_KEY=re_xxx MAIL_FROM=orders@yourdomain.com
     enabled: ${MAIL_ENABLED:false}
-    host: ${MAIL_HOST:}
+    provider: ${MAIL_PROVIDER:smtp}
+    host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
-    from: ${MAIL_FROM:noreply@littleindiaexpress.local}
+    from: ${MAIL_FROM:}
+    resend-api-key: ${RESEND_API_KEY:}
     smtp-auth: ${MAIL_SMTP_AUTH:true}
     starttls: ${MAIL_SMTP_STARTTLS:true}
+  sms:
+    # Phone OTP and order texts. Local/dev only logs that a message was due. Production:
+    #   SMS_ENABLED=true SMS_PROVIDER=twilio TWILIO_ACCOUNT_SID=ACxxx TWILIO_AUTH_TOKEN=xxx
+    #   SMS_FROM=LittleIndia (sender name, 11 characters max) or a Twilio number like +1xxxxxxxxxx
+    # 1441 is Bermuda, so 7-digit local numbers work.
+    enabled: ${SMS_ENABLED:false}
+    provider: ${SMS_PROVIDER:twilio}
+    from: ${SMS_FROM:}
+    default-country-code: ${SMS_DEFAULT_COUNTRY_CODE:1441}
+    twilio-account-sid: ${TWILIO_ACCOUNT_SID:}
+    twilio-auth-token: ${TWILIO_AUTH_TOKEN:}
+  kafka:
+    # Redpanda/Kafka. Keep false unless a broker is running (docker compose or a free cloud cluster).
+    enabled: ${KAFKA_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    topic: ${KAFKA_TOPIC:lie.domain-events}
+    group-id: ${KAFKA_GROUP_ID:lie-backend}
+  search:
+    # OpenSearch / Elasticsearch-compatible. Keep false unless a cluster is running.
+    enabled: ${SEARCH_ENABLED:false}
+    url: ${SEARCH_URL:http://localhost:9200}
+    index: ${SEARCH_INDEX:lie-catalogue}

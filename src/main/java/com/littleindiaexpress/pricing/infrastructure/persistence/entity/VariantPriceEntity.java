@@ -24,6 +24,9 @@ public class VariantPriceEntity {
     @Column(name = "amount_minor", nullable = false)
     private long amountMinor;
 
+    @Column(name = "compare_at_minor")
+    private Long compareAtMinor;
+
     @Column(nullable = false, length = 3)
     private String currency;
 
@@ -44,6 +47,7 @@ public class VariantPriceEntity {
             UUID priceListId,
             UUID variantId,
             long amountMinor,
+            Long compareAtMinor,
             String currency,
             Instant effectiveFrom,
             Instant effectiveTo,
@@ -53,6 +57,7 @@ public class VariantPriceEntity {
         this.priceListId = priceListId;
         this.variantId = variantId;
         this.amountMinor = amountMinor;
+        this.compareAtMinor = compareAtMinor;
         this.currency = currency;
         this.effectiveFrom = effectiveFrom;
         this.effectiveTo = effectiveTo;
@@ -73,6 +78,10 @@ public class VariantPriceEntity {
 
     public long getAmountMinor() {
         return amountMinor;
+    }
+
+    public Long getCompareAtMinor() {
+        return compareAtMinor;
     }
 
     public String getCurrency() {

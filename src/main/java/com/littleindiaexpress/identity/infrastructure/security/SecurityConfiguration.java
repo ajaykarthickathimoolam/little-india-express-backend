@@ -70,7 +70,8 @@ public class SecurityConfiguration {
                                 .hasAnyAuthority("ROLE_ADMIN", "INVENTORY_WRITE")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/deliveries/fulfilments/**")
                                 .hasAnyAuthority("ROLE_ADMIN", "DELIVERY_MANAGE")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/deliveries/*/assign")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/admin/deliveries/*/assign",
+                                "/api/v1/admin/deliveries/*/otp/store-code")
                                 .hasAnyAuthority("ROLE_ADMIN", "DELIVERY_MANAGE")
                         .requestMatchers("/api/v1/admin/deliveries", "/api/v1/admin/deliveries/**")
                                 .hasAnyAuthority("ROLE_ADMIN", "DELIVERY_MANAGE", "DELIVERY_OPERATE")

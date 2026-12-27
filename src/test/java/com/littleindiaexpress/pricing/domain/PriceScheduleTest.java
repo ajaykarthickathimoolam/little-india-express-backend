@@ -25,7 +25,7 @@ class PriceScheduleTest {
     @Test
     void firstPriceOpensWithoutClosingAnything() {
         PriceSchedule.PriceChange change = schedule.change(
-                Optional.empty(), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), MONDAY);
+                Optional.empty(), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), null, MONDAY);
 
         assertThat(change.closed()).isEmpty();
         assertThat(change.opened().isOpen()).isTrue();
@@ -35,25 +35,37 @@ class PriceScheduleTest {
 
     @Test
     void newPriceStartsExactlyWhenTheOldOneEnds() {
-        VariantPrice current = new VariantPrice(UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), MONDAY, null);
+        VariantPrice current = new VariantPrice(UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), null, MONDAY, null);
 
         PriceSchedule.PriceChange change = schedule.change(
-                Optional.of(current), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1199), WEDNESDAY);
+                Optional.of(current), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1199), 1499L, WEDNESDAY);
 
         assertThat(change.closed()).hasValueSatisfying(closed -> assertThat(closed.effectiveTo()).isEqualTo(WEDNESDAY));
         assertThat(change.opened().effectiveFrom()).isEqualTo(WEDNESDAY);
+        assertThat(change.opened().compareAtMinor()).isEqualTo(1499L);
         assertThat(change.event().previousAmountMinor()).isEqualTo(1250);
     }
 
     @Test
     void rejectsAZeroPriceAndAnUnchangedPrice() {
         assertThatThrownBy(() -> schedule.change(
-                Optional.empty(), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(0), MONDAY))
+                Optional.empty(), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(0), null, MONDAY))
                 .isInstanceOf(InvalidPriceException.class);
 
-        VariantPrice current = new VariantPrice(UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), MONDAY, null);
+        VariantPrice current = new VariantPrice(UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), null, MONDAY, null);
         assertThatThrownBy(() -> schedule.change(
-                Optional.of(current), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), WEDNESDAY))
+                Optional.of(current), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), null, WEDNESDAY))
                 .isInstanceOf(InvalidPriceException.class);
+    }
+
+    @Test
+    void allowsASaleToStartWithoutChangingTheSellingPrice() {
+        VariantPrice current = new VariantPrice(UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), null, MONDAY, null);
+
+        PriceSchedule.PriceChange change = schedule.change(
+                Optional.of(current), UUID.randomUUID(), PRICE_LIST, VARIANT, Money.usd(1250), 1599L, WEDNESDAY);
+
+        assertThat(change.opened().price().amountMinor()).isEqualTo(1250);
+        assertThat(change.opened().compareAtMinor()).isEqualTo(1599L);
     }
 }

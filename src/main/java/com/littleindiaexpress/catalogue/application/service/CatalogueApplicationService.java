@@ -4,19 +4,28 @@ import com.littleindiaexpress.catalogue.application.command.AddVariantCommand;
 import com.littleindiaexpress.catalogue.application.command.CreateCategoryCommand;
 import com.littleindiaexpress.catalogue.application.command.CreateProductCommand;
 import com.littleindiaexpress.catalogue.application.dto.CategoryResponse;
+import com.littleindiaexpress.catalogue.application.dto.ComboItemResponse;
 import com.littleindiaexpress.catalogue.application.dto.ProductResponse;
 import com.littleindiaexpress.catalogue.application.dto.VariantResponse;
 import com.littleindiaexpress.catalogue.application.port.in.BrowseCatalogueUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.CatalogueWriteUseCase;
+import com.littleindiaexpress.catalogue.application.port.in.ComboCatalogueUseCase;
+import com.littleindiaexpress.catalogue.application.port.in.ComboPack;
 import com.littleindiaexpress.catalogue.application.port.in.FindVariantUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.ManageCatalogueUseCase;
+import com.littleindiaexpress.catalogue.application.port.in.SearchIndexUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.VariantSummary;
+import com.littleindiaexpress.catalogue.application.port.out.CatalogueSearchIndex;
 import com.littleindiaexpress.catalogue.application.port.out.CategoryRepository;
+import com.littleindiaexpress.catalogue.application.port.out.ComboItemRepository;
 import com.littleindiaexpress.catalogue.application.port.out.ProductRepository;
+import com.littleindiaexpress.catalogue.domain.event.ProductArchived;
 import com.littleindiaexpress.catalogue.domain.event.ProductPublished;
+import com.littleindiaexpress.catalogue.domain.exception.InvalidCatalogueStateException;
 import com.littleindiaexpress.catalogue.domain.exception.SkuAlreadyExistsException;
 import com.littleindiaexpress.catalogue.domain.exception.SlugAlreadyExistsException;
 import com.littleindiaexpress.catalogue.domain.model.Category;
+import com.littleindiaexpress.catalogue.domain.model.ComboItem;
 import com.littleindiaexpress.catalogue.domain.model.Product;
 import com.littleindiaexpress.catalogue.domain.model.ProductStatus;
 import com.littleindiaexpress.catalogue.domain.model.ProductVariant;
@@ -29,29 +38,40 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class CatalogueApplicationService
-        implements BrowseCatalogueUseCase, ManageCatalogueUseCase, FindVariantUseCase, CatalogueWriteUseCase {
+        implements BrowseCatalogueUseCase, ManageCatalogueUseCase, FindVariantUseCase, CatalogueWriteUseCase,
+        SearchIndexUseCase, ComboCatalogueUseCase {
 
     private final CategoryRepository categories;
     private final ProductRepository products;
+    private final ComboItemRepository comboItems;
+    private final CatalogueSearchIndex searchIndex;
     private final OutboxWriter outboxWriter;
     private final Clock clock;
 
     public CatalogueApplicationService(
             CategoryRepository categories,
             ProductRepository products,
+            ComboItemRepository comboItems,
+            CatalogueSearchIndex searchIndex,
             OutboxWriter outboxWriter,
             Clock clock
     ) {
         this.categories = categories;
         this.products = products;
+        this.comboItems = comboItems;
+        this.searchIndex = searchIndex;
         this.outboxWriter = outboxWriter;
         this.clock = clock;
     }
@@ -74,6 +94,92 @@ public class CatalogueApplicationService
             categoryId = category.get().id();
         }
         return products.findByStatus(ProductStatus.PUBLISHED, categoryId).stream().map(this::toProduct).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductResponse> searchPublished(String query, String categorySlug) {
+        String needle = query == null ? "" : query.trim();
+        if (searchIndex.available()) {
+            var ids = searchIndex.search(needle, categorySlug);
+            if (ids.isPresent()) {
+                List<ProductResponse> hits = new java.util.ArrayList<>();
+                for (UUID productId : ids.get()) {
+                    products.findProductById(productId)
+                            .filter(product -> product.status() == ProductStatus.PUBLISHED)
+                            .map(this::toProduct)
+                            .ifPresent(hits::add);
+                }
+                return hits;
+            }
+        }
+        return fallbackSearch(needle, categorySlug);
+    }
+
+    @Override
+    @Transactional
+    public int reindexPublished() {
+        searchIndex.reset();
+        int indexed = 0;
+        for (Product product : products.findByStatus(ProductStatus.PUBLISHED, null)) {
+            indexProduct(product);
+            indexed++;
+        }
+        return indexed;
+    }
+
+    public void indexPublishedProduct(UUID productId) {
+        products.findProductById(productId).ifPresent(product -> {
+            if (product.status() == ProductStatus.PUBLISHED) {
+                indexProduct(product);
+            } else {
+                searchIndex.delete(productId);
+            }
+        });
+    }
+
+    public void removeFromSearch(UUID productId) {
+        searchIndex.delete(productId);
+    }
+
+    public void indexPublishedProductForVariant(UUID variantId) {
+        products.findByVariantId(variantId).ifPresent(product -> {
+            if (product.status() == ProductStatus.PUBLISHED) {
+                indexProduct(product);
+            }
+        });
+    }
+
+    private List<ProductResponse> fallbackSearch(String needle, String categorySlug) {
+        List<ProductResponse> published = publishedProducts(categorySlug);
+        if (needle.isBlank()) {
+            return published;
+        }
+        String lowered = needle.toLowerCase();
+        return published.stream()
+                .filter(product -> matches(product, lowered))
+                .toList();
+    }
+
+    private boolean matches(ProductResponse product, String needle) {
+        if (contains(product.name(), needle) || contains(product.description(), needle) || contains(product.slug(), needle)) {
+            return true;
+        }
+        return product.variants().stream().anyMatch(variant ->
+                contains(variant.sku(), needle) || contains(variant.label(), needle));
+    }
+
+    private static boolean contains(String value, String needle) {
+        return value != null && value.toLowerCase().contains(needle);
+    }
+
+    private void indexProduct(Product product) {
+        Category category = categories.findById(product.categoryId()).orElse(null);
+        searchIndex.upsert(
+                toProduct(product),
+                category == null ? "" : category.name(),
+                category == null ? "" : category.slug().value()
+        );
     }
 
     @Override
@@ -177,6 +283,9 @@ public class CatalogueApplicationService
         }
         product.addVariant(UUID.randomUUID(), sku, label, clock.instant());
         products.save(product);
+        if (product.status() == ProductStatus.PUBLISHED) {
+            indexProduct(product);
+        }
         return product;
     }
 
@@ -206,7 +315,103 @@ public class CatalogueApplicationService
         Instant now = clock.instant();
         product.archive(now);
         products.save(product);
+        outboxWriter.append(
+                new ProductArchived(UUID.randomUUID(), now, product.id(), product.slug().value()),
+                "Product",
+                product.id().toString()
+        );
         return toProduct(product);
+    }
+
+    @Override
+    @Transactional
+    public ComboPack createComboDraft(String name, String sku, String packLabel, List<ComboCatalogueUseCase.ComboLineInput> items) {
+        List<ComboCatalogueUseCase.ComboLineInput> requested = items == null ? List.of() : items;
+        if (requested.size() < 2) {
+            throw new InvalidCatalogueStateException("A combo needs at least two packs");
+        }
+        Set<UUID> seen = new HashSet<>();
+        List<ComboPack.ComboLine> resolved = new ArrayList<>();
+        for (ComboCatalogueUseCase.ComboLineInput item : requested) {
+            if (item == null || item.variantId() == null) {
+                throw new InvalidCatalogueStateException("Each combo item needs a pack");
+            }
+            if (!seen.add(item.variantId())) {
+                throw new InvalidCatalogueStateException("A combo cannot include the same pack twice");
+            }
+            VariantSummary variant = findVariant(item.variantId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Pack " + item.variantId() + " was not found"));
+            if (!variant.isPublished()) {
+                throw new InvalidCatalogueStateException(variant.productName() + " must be published before it can go in a combo");
+            }
+            Product component = products.findProductById(variant.productId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Product " + variant.productId() + " was not found"));
+            Category category = categories.findById(component.categoryId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Category " + component.categoryId() + " was not found"));
+            if (isComboCategory(category)) {
+                throw new InvalidCatalogueStateException("A combo cannot include another combo");
+            }
+            if (item.quantity() < 1) {
+                throw new InvalidCatalogueStateException("Combo item quantity must be at least 1");
+            }
+            resolved.add(new ComboPack.ComboLine(
+                    variant.variantId(),
+                    variant.productId(),
+                    variant.productName(),
+                    variant.sku(),
+                    variant.label(),
+                    item.quantity()
+            ));
+        }
+
+        UUID comboCategoryId = ensureCategory("Combo Deals").categoryId();
+        String description = resolved.stream()
+                .map(item -> item.quantity() + " × " + item.productName() + " (" + item.label() + ")")
+                .collect(Collectors.joining(", ", "Includes ", "."));
+        Product product = Product.draft(
+                UUID.randomUUID(),
+                comboCategoryId,
+                name,
+                description,
+                null,
+                clock.instant()
+        );
+        if (products.slugExists(product.slug())) {
+            throw new SlugAlreadyExistsException("product", product.slug());
+        }
+        products.save(product);
+        addVariantEntity(product.id(), sku, packLabel == null || packLabel.isBlank() ? "1 pack" : packLabel);
+        Instant now = clock.instant();
+        comboItems.saveAll(resolved.stream()
+                .map(item -> new ComboItem(UUID.randomUUID(), product.id(), item.variantId(), item.quantity(), now))
+                .toList());
+        return toComboPack(requireProduct(product.id()));
+    }
+
+    @Override
+    @Transactional
+    public ComboPack publishCombo(UUID productId) {
+        Product product = requireProduct(productId);
+        Category category = categories.findById(product.categoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Category " + product.categoryId() + " was not found"));
+        if (!isComboCategory(category)) {
+            throw new InvalidCatalogueStateException("Only a combo product can be published from the combo builder");
+        }
+        publish(productId);
+        return toComboPack(requireProduct(productId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ComboPack> comboProducts() {
+        Set<UUID> comboCategoryIds = categories.findAll().stream()
+                .filter(this::isComboCategory)
+                .map(Category::id)
+                .collect(Collectors.toSet());
+        return products.findAllProducts().stream()
+                .filter(product -> comboCategoryIds.contains(product.categoryId()))
+                .map(this::toComboPack)
+                .toList();
     }
 
     @Override
@@ -270,7 +475,58 @@ public class CatalogueApplicationService
                 product.status().name(),
                 product.variants().stream()
                         .map(variant -> new VariantResponse(variant.id(), variant.sku().value(), variant.label()))
+                        .toList(),
+                comboItems.findByComboProductId(product.id()).stream().map(this::toComboItem).toList()
+        );
+    }
+
+    private ComboPack toComboPack(Product product) {
+        ProductVariant variant = product.variants().isEmpty() ? null : product.variants().get(0);
+        return new ComboPack(
+                product.id(),
+                product.categoryId(),
+                product.name(),
+                product.slug().value(),
+                product.description(),
+                product.status().name(),
+                variant == null ? null : variant.id(),
+                variant == null ? null : variant.sku().value(),
+                variant == null ? null : variant.label(),
+                comboItems.findByComboProductId(product.id()).stream()
+                        .map(this::toComboItem)
+                        .map(item -> new ComboPack.ComboLine(
+                                item.variantId(),
+                                item.productId(),
+                                item.productName(),
+                                item.sku(),
+                                item.label(),
+                                item.quantity()
+                        ))
                         .toList()
         );
+    }
+
+    private ComboItemResponse toComboItem(ComboItem item) {
+        VariantSummary variant = findVariant(item.componentVariantId())
+                .orElseThrow(() -> new ResourceNotFoundException("Pack " + item.componentVariantId() + " was not found"));
+        Product component = requireProduct(variant.productId());
+        String categoryName = categories.findById(component.categoryId())
+                .map(Category::name)
+                .orElse(null);
+        return new ComboItemResponse(
+                variant.variantId(),
+                variant.productId(),
+                variant.productName(),
+                variant.sku(),
+                variant.label(),
+                item.quantity(),
+                variant.imageUrl(),
+                categoryName
+        );
+    }
+
+    private boolean isComboCategory(Category category) {
+        String haystack = (category.name() + " " + category.slug().value()).toLowerCase(Locale.ROOT);
+        return haystack.contains("combo");
     }
 }

@@ -5,6 +5,7 @@ import com.littleindiaexpress.delivery.domain.model.Delivery;
 import com.littleindiaexpress.delivery.domain.model.DeliveryAddress;
 import com.littleindiaexpress.delivery.domain.model.DeliveryAttempt;
 import com.littleindiaexpress.delivery.domain.model.DeliveryStatus;
+import com.littleindiaexpress.delivery.domain.model.OtpSend;
 import com.littleindiaexpress.delivery.infrastructure.persistence.entity.DeliveryAttemptEntity;
 import com.littleindiaexpress.delivery.infrastructure.persistence.entity.DeliveryEntity;
 import com.littleindiaexpress.delivery.infrastructure.persistence.repository.DeliveryAttemptJpaRepository;
@@ -54,8 +55,10 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
                 delivery.codOtpHash(),
                 delivery.codOtpExpiresAt(),
                 delivery.codOtpVerifiedAt(),
-                delivery.codOtpSentAt()
+                delivery.codOtpSentAt(),
+                delivery.codOtpFailedAttempts()
         );
+        applyOtpSend(entity, delivery.otpSend());
         deliveries.flush();
     }
 
@@ -119,7 +122,7 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
 
     private DeliveryEntity toEntity(Delivery delivery) {
         DeliveryAddress address = delivery.address();
-        return new DeliveryEntity(
+        DeliveryEntity entity = new DeliveryEntity(
                 delivery.id(),
                 delivery.orderId(),
                 delivery.orderNumber(),
@@ -144,8 +147,15 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
                 delivery.codOtpHash(),
                 delivery.codOtpExpiresAt(),
                 delivery.codOtpVerifiedAt(),
-                delivery.codOtpSentAt()
+                delivery.codOtpSentAt(),
+                delivery.codOtpFailedAttempts()
         );
+        applyOtpSend(entity, delivery.otpSend());
+        return entity;
+    }
+
+    private static void applyOtpSend(DeliveryEntity entity, OtpSend send) {
+        entity.applyOtpSend(send.count(), send.smsMessageId(), send.emailed());
     }
 
     private Delivery toDomain(DeliveryEntity entity, List<DeliveryAttempt> deliveryAttempts) {
@@ -177,6 +187,8 @@ public class DeliveryPersistenceAdapter implements DeliveryRepository {
                 entity.getCodOtpExpiresAt(),
                 entity.getCodOtpVerifiedAt(),
                 entity.getCodOtpSentAt(),
+                entity.getCodOtpFailedAttempts(),
+                new OtpSend(entity.getOtpSendCount(), entity.getOtpSmsMessageId(), entity.isOtpEmailed()),
                 deliveryAttempts
         );
     }

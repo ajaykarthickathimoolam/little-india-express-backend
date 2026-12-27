@@ -93,6 +93,18 @@ public class DeliveryEntity {
     @Column(name = "cod_otp_sent_at")
     private Instant codOtpSentAt;
 
+    @Column(name = "cod_otp_failed_attempts", nullable = false)
+    private int codOtpFailedAttempts;
+
+    @Column(name = "otp_send_count", nullable = false)
+    private int otpSendCount;
+
+    @Column(name = "otp_sms_message_id", length = 64)
+    private String otpSmsMessageId;
+
+    @Column(name = "otp_emailed", nullable = false)
+    private boolean otpEmailed;
+
     protected DeliveryEntity() {
     }
 
@@ -121,7 +133,8 @@ public class DeliveryEntity {
             String codOtpHash,
             Instant codOtpExpiresAt,
             Instant codOtpVerifiedAt,
-            Instant codOtpSentAt
+            Instant codOtpSentAt,
+            int codOtpFailedAttempts
     ) {
         this.id = id;
         this.orderId = orderId;
@@ -148,6 +161,7 @@ public class DeliveryEntity {
         this.codOtpExpiresAt = codOtpExpiresAt;
         this.codOtpVerifiedAt = codOtpVerifiedAt;
         this.codOtpSentAt = codOtpSentAt;
+        this.codOtpFailedAttempts = codOtpFailedAttempts;
     }
 
     public void apply(
@@ -162,7 +176,8 @@ public class DeliveryEntity {
             String codOtpHash,
             Instant codOtpExpiresAt,
             Instant codOtpVerifiedAt,
-            Instant codOtpSentAt
+            Instant codOtpSentAt,
+            int codOtpFailedAttempts
     ) {
         this.status = status;
         this.driverUserId = driverUserId;
@@ -176,6 +191,13 @@ public class DeliveryEntity {
         this.codOtpExpiresAt = codOtpExpiresAt;
         this.codOtpVerifiedAt = codOtpVerifiedAt;
         this.codOtpSentAt = codOtpSentAt;
+        this.codOtpFailedAttempts = codOtpFailedAttempts;
+    }
+
+    public void applyOtpSend(int otpSendCount, String otpSmsMessageId, boolean otpEmailed) {
+        this.otpSendCount = otpSendCount;
+        this.otpSmsMessageId = otpSmsMessageId;
+        this.otpEmailed = otpEmailed;
     }
 
     public UUID getId() {
@@ -276,5 +298,21 @@ public class DeliveryEntity {
 
     public Instant getCodOtpSentAt() {
         return codOtpSentAt;
+    }
+
+    public int getCodOtpFailedAttempts() {
+        return codOtpFailedAttempts;
+    }
+
+    public int getOtpSendCount() {
+        return otpSendCount;
+    }
+
+    public String getOtpSmsMessageId() {
+        return otpSmsMessageId;
+    }
+
+    public boolean isOtpEmailed() {
+        return otpEmailed;
     }
 }

@@ -148,7 +148,7 @@ public class CatalogueImportService {
 
     private void setPriceIfChanged(UUID variantId, long amountMinor) {
         try {
-            pricing.setPrice(variantId, amountMinor);
+            pricing.setPrice(variantId, amountMinor, null);
         } catch (BusinessException exception) {
             if (!"INVALID_PRICE".equals(exception.code())
                     || exception.getMessage() == null

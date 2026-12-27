@@ -18,7 +18,7 @@ public class NotificationEntity {
     @Id
     private UUID id;
 
-    @Column(name = "source_event_id", nullable = false, unique = true)
+    @Column(name = "source_event_id", nullable = false)
     private UUID sourceEventId;
 
     @Column(name = "event_type", nullable = false, length = 64)

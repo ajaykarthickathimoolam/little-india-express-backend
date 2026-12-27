@@ -11,7 +11,12 @@ public record DeliverySummaryResponse(
         UUID driverUserId,
         String driverName,
         String recipientName,
+        String phone,
+        String line1,
         String city,
+        String paymentMethod,
+        Long amountDueMinor,
+        String currency,
         Instant updatedAt
 ) {
 }
