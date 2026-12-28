@@ -1,10 +1,13 @@
 package com.littleindiaexpress.pricing.application.service;
 
 import com.littleindiaexpress.catalogue.application.port.in.FindVariantUseCase;
+import com.littleindiaexpress.catalogue.application.port.in.VariantSummary;
 import com.littleindiaexpress.pricing.application.port.in.GetCurrentPricesUseCase;
 import com.littleindiaexpress.pricing.application.port.in.PriceResponse;
 import com.littleindiaexpress.pricing.application.port.in.SetPriceUseCase;
+import com.littleindiaexpress.pricing.application.port.out.OfferRepository;
 import com.littleindiaexpress.pricing.application.port.out.PriceRepository;
+import com.littleindiaexpress.pricing.domain.model.OfferItem;
 import com.littleindiaexpress.pricing.domain.exception.InvalidPriceException;
 import com.littleindiaexpress.pricing.domain.model.VariantPrice;
 import com.littleindiaexpress.pricing.domain.policy.PriceSchedule;
@@ -16,7 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -25,6 +30,7 @@ public class PricingApplicationService implements GetCurrentPricesUseCase, SetPr
     private static final String DEFAULT_PRICE_LIST = "DEFAULT";
 
     private final PriceRepository prices;
+    private final OfferRepository offers;
     private final FindVariantUseCase variants;
     private final OutboxWriter outboxWriter;
     private final PriceSchedule schedule = new PriceSchedule();
@@ -32,11 +38,13 @@ public class PricingApplicationService implements GetCurrentPricesUseCase, SetPr
 
     public PricingApplicationService(
             PriceRepository prices,
+            OfferRepository offers,
             FindVariantUseCase variants,
             OutboxWriter outboxWriter,
             Clock clock
     ) {
         this.prices = prices;
+        this.offers = offers;
         this.variants = variants;
         this.outboxWriter = outboxWriter;
         this.clock = clock;
@@ -45,6 +53,37 @@ public class PricingApplicationService implements GetCurrentPricesUseCase, SetPr
     @Override
     @Transactional(readOnly = true)
     public List<PriceResponse> currentPrices(Collection<UUID> variantIds) {
+        List<PriceResponse> base = basePrices(variantIds);
+        if (base.isEmpty()) {
+            return base;
+        }
+        Map<UUID, Integer> discounts = offers.findLiveDiscounts(clock.instant());
+        if (discounts.isEmpty()) {
+            return base;
+        }
+        Map<UUID, Integer> byVariant = new HashMap<>();
+        for (VariantSummary variant : variants.findVariants(base.stream().map(PriceResponse::variantId).toList())) {
+            Integer discount = discounts.get(variant.productId());
+            if (discount != null && variant.isPublished()) {
+                byVariant.put(variant.variantId(), discount);
+            }
+        }
+        return base.stream().map(price -> {
+            Integer discount = byVariant.get(price.variantId());
+            if (discount == null) {
+                return price;
+            }
+            long amount = OfferItem.discounted(price.amountMinor(), discount);
+            if (amount >= price.amountMinor()) {
+                return price;
+            }
+            return new PriceResponse(price.variantId(), amount, price.amountMinor(), price.currency(), price.effectiveFrom());
+        }).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PriceResponse> basePrices(Collection<UUID> variantIds) {
         if (variantIds.isEmpty()) {
             return List.of();
         }

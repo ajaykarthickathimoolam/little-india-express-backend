@@ -11,7 +11,9 @@ import com.littleindiaexpress.catalogue.application.port.in.BrowseCatalogueUseCa
 import com.littleindiaexpress.catalogue.application.port.in.CatalogueWriteUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.ComboCatalogueUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.ComboPack;
+import com.littleindiaexpress.catalogue.application.port.in.FindProductUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.FindVariantUseCase;
+import com.littleindiaexpress.catalogue.application.port.in.ProductSummary;
 import com.littleindiaexpress.catalogue.application.port.in.ManageCatalogueUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.SearchIndexUseCase;
 import com.littleindiaexpress.catalogue.application.port.in.VariantSummary;
@@ -51,7 +53,7 @@ import java.util.stream.Collectors;
 @Service
 public class CatalogueApplicationService
         implements BrowseCatalogueUseCase, ManageCatalogueUseCase, FindVariantUseCase, CatalogueWriteUseCase,
-        SearchIndexUseCase, ComboCatalogueUseCase {
+        SearchIndexUseCase, ComboCatalogueUseCase, FindProductUseCase {
 
     private final CategoryRepository categories;
     private final ProductRepository products;
@@ -440,6 +442,25 @@ public class CatalogueApplicationService
                 .flatMap(product -> product.variants().stream()
                         .filter(variant -> wanted.contains(variant.id()))
                         .map(variant -> toSummary(product, variant)))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductSummary> findProducts(Collection<UUID> productIds) {
+        if (productIds.isEmpty()) {
+            return List.of();
+        }
+        return products.findProductsByIds(Set.copyOf(productIds)).stream()
+                .map(product -> new ProductSummary(
+                        product.id(),
+                        product.categoryId(),
+                        product.name(),
+                        product.slug().value(),
+                        product.imageUrl(),
+                        product.status().name(),
+                        product.variants().stream().map(ProductVariant::id).toList()
+                ))
                 .toList();
     }
 

@@ -1,7 +1,7 @@
 package com.littleindiaexpress.payment.application.service;
 
-import com.littleindiaexpress.payment.application.dto.CodEligibilityResponse;
-import com.littleindiaexpress.payment.application.dto.PaymentResponse;
+import com.littleindiaexpress.payment.application.port.in.CodEligibilityResponse;
+import com.littleindiaexpress.payment.application.port.in.PaymentResponse;
 import com.littleindiaexpress.payment.application.port.in.CheckCodEligibilityUseCase;
 import com.littleindiaexpress.payment.application.port.in.CreatePaymentUseCase;
 import com.littleindiaexpress.payment.application.port.in.GetPaymentUseCase;

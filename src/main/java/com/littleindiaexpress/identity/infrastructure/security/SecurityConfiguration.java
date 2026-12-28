@@ -65,7 +65,9 @@ public class SecurityConfiguration {
                                 "/api/v1/inventory/variants/*/availability",
                                 "/api/v1/inventory/availability",
                                 "/api/v1/catalogue/**",
-                                "/api/v1/pricing/prices").permitAll()
+                                "/api/v1/pricing/prices",
+                                "/api/v1/offers/active",
+                                "/api/v1/offers/banners/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/inventory/**")
                                 .hasAnyAuthority("ROLE_ADMIN", "INVENTORY_WRITE")
                         .requestMatchers(HttpMethod.POST, "/api/v1/admin/deliveries/fulfilments/**")

@@ -29,7 +29,7 @@ import com.littleindiaexpress.fulfilment.application.port.in.FulfilmentSnapshot;
 import com.littleindiaexpress.inventory.application.port.in.ManageReservationUseCase;
 import com.littleindiaexpress.ordering.application.port.in.FindOrderUseCase;
 import com.littleindiaexpress.ordering.application.port.in.OrderSnapshot;
-import com.littleindiaexpress.payment.application.dto.PaymentResponse;
+import com.littleindiaexpress.payment.application.port.in.PaymentResponse;
 import com.littleindiaexpress.payment.application.port.in.CreatePaymentUseCase;
 import com.littleindiaexpress.payment.application.port.in.GetPaymentUseCase;
 import com.littleindiaexpress.payment.application.port.in.RecordCodCollectionUseCase;

@@ -2,7 +2,7 @@ package com.littleindiaexpress.payment.api.controller;
 
 import com.littleindiaexpress.payment.api.request.HandOverCashRequest;
 import com.littleindiaexpress.payment.api.request.ReconcileCodRequest;
-import com.littleindiaexpress.payment.application.dto.PaymentResponse;
+import com.littleindiaexpress.payment.application.port.in.PaymentResponse;
 import com.littleindiaexpress.payment.application.port.in.ManageCodUseCase;
 import com.littleindiaexpress.shared.infrastructure.web.CurrentUser;
 import jakarta.validation.Valid;
