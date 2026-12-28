@@ -60,7 +60,7 @@ class CartAndOrderingTest {
 
         String orderId = field(mockMvc.perform(post("/api/v1/orders").with(customer(shopper.userId()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"addressId\":\"%s\",\"idempotencyKey\":\"checkout-%s\"}"
+                        .content("{\"addressId\":\"%s\",\"idempotencyKey\":\"checkout-%s\",\"paymentMethod\":\"ONLINE\"}"
                                 .formatted(shopper.addressId(), suffix)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PLACED"))
@@ -70,7 +70,7 @@ class CartAndOrderingTest {
 
         mockMvc.perform(post("/api/v1/orders").with(customer(shopper.userId()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"addressId\":\"%s\",\"idempotencyKey\":\"checkout-%s\"}"
+                        .content("{\"addressId\":\"%s\",\"idempotencyKey\":\"checkout-%s\",\"paymentMethod\":\"ONLINE\"}"
                                 .formatted(shopper.addressId(), suffix)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.orderId").value(orderId));
@@ -119,7 +119,7 @@ class CartAndOrderingTest {
 
         String orderId = field(mockMvc.perform(post("/api/v1/orders").with(customer(shopper.userId()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"addressId\":\"%s\",\"idempotencyKey\":\"cancel-%s\"}"
+                        .content("{\"addressId\":\"%s\",\"idempotencyKey\":\"cancel-%s\",\"paymentMethod\":\"ONLINE\"}"
                                 .formatted(shopper.addressId(), suffix)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "orderId");

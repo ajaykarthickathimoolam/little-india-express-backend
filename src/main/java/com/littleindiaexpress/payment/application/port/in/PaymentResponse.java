@@ -1,4 +1,4 @@
-package com.littleindiaexpress.payment.application.dto;
+package com.littleindiaexpress.payment.application.port.in;
 
 import java.time.Instant;
 import java.util.UUID;

@@ -1,6 +1,6 @@
 package com.littleindiaexpress.payment.api.controller;
 
-import com.littleindiaexpress.payment.application.dto.PaymentResponse;
+import com.littleindiaexpress.payment.application.port.in.PaymentResponse;
 import com.littleindiaexpress.payment.application.port.in.GetPaymentUseCase;
 import com.littleindiaexpress.payment.application.port.in.ManageCodUseCase;
 import org.springframework.web.bind.annotation.GetMapping;
