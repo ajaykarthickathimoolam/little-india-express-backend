@@ -16,6 +16,8 @@ public interface ProductRepository {
 
     Optional<Product> findProductById(UUID id);
 
+    List<Product> findProductsByIds(Collection<UUID> ids);
+
     Optional<Product> findByVariantId(UUID variantId);
 
     List<Product> findByVariantIds(Collection<UUID> variantIds);

@@ -109,6 +109,11 @@ public class CataloguePersistenceAdapter implements CategoryRepository, ProductR
     }
 
     @Override
+    public List<Product> findProductsByIds(Collection<UUID> ids) {
+        return withVariants(products.findAllById(ids));
+    }
+
+    @Override
     public List<Product> findAllProducts() {
         return withVariants(products.findAllByOrderByNameAsc());
     }
