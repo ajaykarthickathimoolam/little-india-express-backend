@@ -9,20 +9,25 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.Base64;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -30,6 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Testcontainers
 class CatalogueAndPricingTest {
+
+    private static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
     @Container
     @ServiceConnection
@@ -58,7 +66,7 @@ class CatalogueAndPricingTest {
 
         mockMvc.perform(get("/api/v1/catalogue/products").param("category", "rice-" + suffix))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(0)));
+                .andExpect(jsonPath("$.items", hasSize(0)));
 
         mockMvc.perform(post("/api/v1/admin/catalogue/products/{id}/publish", productId).with(admin()))
                 .andExpect(status().isOk())
@@ -69,7 +77,7 @@ class CatalogueAndPricingTest {
 
         mockMvc.perform(get("/api/v1/catalogue/products").param("category", "rice-" + suffix))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].variants[0].variantId").value(variantId));
+                .andExpect(jsonPath("$.items[0].variants[0].variantId").value(variantId));
         mockMvc.perform(get("/api/v1/pricing/prices").param("variantIds", variantId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].amountMinor").value(1199))
@@ -158,12 +166,69 @@ class CatalogueAndPricingTest {
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/api/v1/catalogue/categories")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/catalogue/images/{id}", UUID.randomUUID())).andExpect(status().isNotFound());
+        mockMvc.perform(multipart("/api/v1/admin/catalogue/products/{id}/image", UUID.randomUUID())
+                        .file(new MockMultipartFile("image", "photo.png", MediaType.IMAGE_PNG_VALUE, PNG)))
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/pricing/prices").param("variantIds", UUID.randomUUID().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
         mockMvc.perform(get("/api/v1/inventory/availability").param("variantIds", UUID.randomUUID().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void adminCanStoreAProductPhotoAsABlob() throws Exception {
+        String suffix = shortId();
+        String categoryId = createCategory("Photos " + suffix);
+        String productId = createProduct(categoryId, "Photo Rice " + suffix);
+        addVariant(productId, "PHOTO-" + suffix, "5 kg");
+
+        String uploaded = mockMvc.perform(multipart("/api/v1/admin/catalogue/products/{id}/image", productId)
+                        .file(new MockMultipartFile("image", "photo.png", MediaType.IMAGE_PNG_VALUE, PNG))
+                        .with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imageUrl", startsWith("/api/v1/catalogue/images/")))
+                .andReturn().getResponse().getContentAsString();
+        String imageUrl = objectMapper.readTree(uploaded).get("imageUrl").asText();
+        String imageId = imageUrl.substring(imageUrl.lastIndexOf('/') + 1);
+
+        mockMvc.perform(get("/api/v1/catalogue/images/{id}", imageId))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_JPEG));
+        mockMvc.perform(get("/api/v1/catalogue/images/{id}/thumb", imageId))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_JPEG));
+
+        Integer stored = jdbcTemplate.queryForObject(
+                "select count(*) from catalogue.product_images where product_id = ?::uuid", Integer.class, productId);
+        assertThat(stored).isEqualTo(1);
+
+        String replaced = mockMvc.perform(multipart("/api/v1/admin/catalogue/products/{id}/image", productId)
+                        .file(new MockMultipartFile("image", "photo.png", MediaType.IMAGE_PNG_VALUE, PNG))
+                        .with(admin()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String nextUrl = objectMapper.readTree(replaced).get("imageUrl").asText();
+        assertThat(nextUrl).isNotEqualTo(imageUrl);
+        mockMvc.perform(get("/api/v1/catalogue/images/{id}", imageId)).andExpect(status().isNotFound());
+
+        mockMvc.perform(multipart("/api/v1/admin/catalogue/products/{id}/image", productId)
+                        .file(new MockMultipartFile("image", "photo.svg", "image/svg+xml", "<svg/>".getBytes()))
+                        .with(admin()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_CATALOGUE_STATE"));
+
+        mockMvc.perform(post("/api/v1/admin/catalogue/products/{id}/publish", productId).with(admin()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/catalogue/products").param("category", "photos-" + suffix))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].imageUrl").value(nextUrl));
+        mockMvc.perform(get("/api/v1/catalogue/products/slug/{slug}", "photo-rice-" + suffix))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imageUrl").value(nextUrl));
+        mockMvc.perform(get("/api/v1/catalogue/images/{id}", imageId)).andExpect(status().isNotFound());
     }
 
     private String createCategory(String name) throws Exception {

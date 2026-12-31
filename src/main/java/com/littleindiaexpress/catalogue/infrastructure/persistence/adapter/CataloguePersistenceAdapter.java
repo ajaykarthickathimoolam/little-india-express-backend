@@ -14,9 +14,12 @@ import com.littleindiaexpress.catalogue.infrastructure.persistence.entity.Produc
 import com.littleindiaexpress.catalogue.infrastructure.persistence.repository.CategoryJpaRepository;
 import com.littleindiaexpress.catalogue.infrastructure.persistence.repository.ProductJpaRepository;
 import com.littleindiaexpress.catalogue.infrastructure.persistence.repository.ProductVariantJpaRepository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -124,6 +127,36 @@ public class CataloguePersistenceAdapter implements CategoryRepository, ProductR
                 ? products.findByStatusOrderByNameAsc(status)
                 : products.findByStatusAndCategoryIdOrderByNameAsc(status, categoryId);
         return withVariants(entities);
+    }
+
+    @Override
+    public List<Product> findByStatus(ProductStatus status, UUID categoryId, int page, int size) {
+        PageRequest pageable = PageRequest.of(page, size, Sort.by("name").ascending());
+        List<ProductEntity> entities = categoryId == null
+                ? products.findByStatus(status, pageable).getContent()
+                : products.findByStatusAndCategoryId(status, categoryId, pageable).getContent();
+        return withVariants(entities);
+    }
+
+    @Override
+    public long countByStatus(ProductStatus status, UUID categoryId) {
+        return categoryId == null
+                ? products.countByStatus(status)
+                : products.countByStatusAndCategoryId(status, categoryId);
+    }
+
+    @Override
+    public Map<UUID, Long> countPublishedByCategory() {
+        Map<UUID, Long> counts = new HashMap<>();
+        for (Object[] row : products.countByStatusGroupedByCategory(ProductStatus.PUBLISHED)) {
+            counts.put((UUID) row[0], (Long) row[1]);
+        }
+        return counts;
+    }
+
+    @Override
+    public List<String> findPublishedNames() {
+        return products.findNamesByStatus(ProductStatus.PUBLISHED);
     }
 
     @Override

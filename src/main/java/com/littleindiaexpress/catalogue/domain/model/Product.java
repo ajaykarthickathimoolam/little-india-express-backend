@@ -17,7 +17,7 @@ public final class Product {
     private final String name;
     private final Slug slug;
     private final String description;
-    private final String imageUrl;
+    private String imageUrl;
     private final Instant createdAt;
     private final List<ProductVariant> variants;
     private ProductStatus status;
@@ -124,6 +124,14 @@ public final class Product {
             throw new InvalidCatalogueStateException("This product is already archived");
         }
         status = ProductStatus.ARCHIVED;
+        updatedAt = now;
+    }
+
+    public void replaceImage(String nextImageUrl, Instant now) {
+        if (status == ProductStatus.ARCHIVED) {
+            throw new InvalidCatalogueStateException("An archived product cannot get a new photo");
+        }
+        this.imageUrl = blankToNull(nextImageUrl);
         updatedAt = now;
     }
 

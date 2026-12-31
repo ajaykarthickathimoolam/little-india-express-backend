@@ -21,5 +21,7 @@ public interface ManageCatalogueUseCase {
 
     ProductResponse archive(UUID productId);
 
+    ProductResponse uploadImage(UUID productId, byte[] image);
+
     List<ProductResponse> allProducts();
 }
