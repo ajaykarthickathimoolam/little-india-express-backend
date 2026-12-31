@@ -7,6 +7,7 @@ import com.littleindiaexpress.catalogue.domain.model.Slug;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +26,14 @@ public interface ProductRepository {
     List<Product> findAllProducts();
 
     List<Product> findByStatus(ProductStatus status, UUID categoryId);
+
+    List<Product> findByStatus(ProductStatus status, UUID categoryId, int page, int size);
+
+    long countByStatus(ProductStatus status, UUID categoryId);
+
+    Map<UUID, Long> countPublishedByCategory();
+
+    List<String> findPublishedNames();
 
     Optional<Product> findProductBySlug(Slug slug);
 

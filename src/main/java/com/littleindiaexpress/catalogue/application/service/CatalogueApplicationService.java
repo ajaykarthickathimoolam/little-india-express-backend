@@ -5,6 +5,7 @@ import com.littleindiaexpress.catalogue.application.command.CreateCategoryComman
 import com.littleindiaexpress.catalogue.application.command.CreateProductCommand;
 import com.littleindiaexpress.catalogue.application.dto.CategoryResponse;
 import com.littleindiaexpress.catalogue.application.dto.ComboItemResponse;
+import com.littleindiaexpress.catalogue.application.dto.ProductPageResponse;
 import com.littleindiaexpress.catalogue.application.dto.ProductResponse;
 import com.littleindiaexpress.catalogue.application.dto.VariantResponse;
 import com.littleindiaexpress.catalogue.application.port.in.BrowseCatalogueUseCase;
@@ -20,6 +21,7 @@ import com.littleindiaexpress.catalogue.application.port.in.VariantSummary;
 import com.littleindiaexpress.catalogue.application.port.out.CatalogueSearchIndex;
 import com.littleindiaexpress.catalogue.application.port.out.CategoryRepository;
 import com.littleindiaexpress.catalogue.application.port.out.ComboItemRepository;
+import com.littleindiaexpress.catalogue.application.port.out.ProductImageRepository;
 import com.littleindiaexpress.catalogue.application.port.out.ProductRepository;
 import com.littleindiaexpress.catalogue.domain.event.ProductArchived;
 import com.littleindiaexpress.catalogue.domain.event.ProductPublished;
@@ -29,6 +31,8 @@ import com.littleindiaexpress.catalogue.domain.exception.SlugAlreadyExistsExcept
 import com.littleindiaexpress.catalogue.domain.model.Category;
 import com.littleindiaexpress.catalogue.domain.model.ComboItem;
 import com.littleindiaexpress.catalogue.domain.model.Product;
+import com.littleindiaexpress.catalogue.domain.model.ProductImage;
+import com.littleindiaexpress.catalogue.infrastructure.image.ProductPhotoProcessor;
 import com.littleindiaexpress.catalogue.domain.model.ProductStatus;
 import com.littleindiaexpress.catalogue.domain.model.ProductVariant;
 import com.littleindiaexpress.catalogue.domain.model.Sku;
@@ -57,6 +61,7 @@ public class CatalogueApplicationService
 
     private final CategoryRepository categories;
     private final ProductRepository products;
+    private final ProductImageRepository productImages;
     private final ComboItemRepository comboItems;
     private final CatalogueSearchIndex searchIndex;
     private final OutboxWriter outboxWriter;
@@ -65,6 +70,7 @@ public class CatalogueApplicationService
     public CatalogueApplicationService(
             CategoryRepository categories,
             ProductRepository products,
+            ProductImageRepository productImages,
             ComboItemRepository comboItems,
             CatalogueSearchIndex searchIndex,
             OutboxWriter outboxWriter,
@@ -72,6 +78,7 @@ public class CatalogueApplicationService
     ) {
         this.categories = categories;
         this.products = products;
+        this.productImages = productImages;
         this.comboItems = comboItems;
         this.searchIndex = searchIndex;
         this.outboxWriter = outboxWriter;
@@ -81,41 +88,92 @@ public class CatalogueApplicationService
     @Override
     @Transactional(readOnly = true)
     public List<CategoryResponse> categories() {
-        return categories.findAll().stream().map(this::toCategory).toList();
+        var counts = products.countPublishedByCategory();
+        return categories.findAll().stream()
+                .map(category -> toCategory(category, counts.getOrDefault(category.id(), 0L)))
+                .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<ProductResponse> publishedProducts(String categorySlug) {
-        UUID categoryId = null;
-        if (categorySlug != null && !categorySlug.isBlank()) {
-            Optional<Category> category = categories.findBySlug(Slug.from(categorySlug));
-            if (category.isEmpty()) {
-                return List.of();
-            }
-            categoryId = category.get().id();
+    public ProductPageResponse publishedProducts(String categorySlug, Integer page, Integer size) {
+        int safePage = safePage(page);
+        int safeSize = safeSize(size);
+        UUID categoryId = categoryId(categorySlug);
+        if (categorySlug != null && !categorySlug.isBlank() && categoryId == null) {
+            return ProductPageResponse.of(List.of(), safePage, safeSize, 0);
         }
-        return products.findByStatus(ProductStatus.PUBLISHED, categoryId).stream().map(this::toProduct).toList();
+        long total = products.countByStatus(ProductStatus.PUBLISHED, categoryId);
+        List<ProductResponse> items = products.findByStatus(ProductStatus.PUBLISHED, categoryId, safePage, safeSize)
+                .stream()
+                .map(this::toProduct)
+                .toList();
+        return ProductPageResponse.of(items, safePage, safeSize, total);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<ProductResponse> searchPublished(String query, String categorySlug) {
+    public ProductPageResponse searchPublished(String query, String categorySlug, Integer page, Integer size) {
+        int safePage = safePage(page);
+        int safeSize = safeSize(size);
         String needle = query == null ? "" : query.trim();
+        List<ProductResponse> hits;
         if (searchIndex.available()) {
             var ids = searchIndex.search(needle, categorySlug);
             if (ids.isPresent()) {
-                List<ProductResponse> hits = new java.util.ArrayList<>();
+                hits = new ArrayList<>();
                 for (UUID productId : ids.get()) {
                     products.findProductById(productId)
                             .filter(product -> product.status() == ProductStatus.PUBLISHED)
                             .map(this::toProduct)
                             .ifPresent(hits::add);
                 }
-                return hits;
+                return pageOf(hits, safePage, safeSize);
             }
         }
-        return fallbackSearch(needle, categorySlug);
+        hits = fallbackSearch(needle, categorySlug);
+        return pageOf(hits, safePage, safeSize);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductResponse publishedProduct(String slug) {
+        Product product = products.findProductBySlug(Slug.from(slug))
+                .filter(found -> found.status() == ProductStatus.PUBLISHED)
+                .orElseThrow(() -> new ResourceNotFoundException("Product " + slug + " was not found"));
+        return toProduct(product);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductResponse> publishedProductsByIds(Collection<UUID> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return List.of();
+        }
+        return products.findProductsByIds(Set.copyOf(productIds)).stream()
+                .filter(product -> product.status() == ProductStatus.PUBLISHED)
+                .map(this::toProduct)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> publishedProductNames() {
+        return products.findPublishedNames();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductImage productImage(UUID imageId) {
+        return productImages.findById(imageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product photo " + imageId + " was not found"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductImage productThumbnail(UUID imageId) {
+        return productImages.findThumbnailById(imageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product photo " + imageId + " was not found"));
     }
 
     @Override
@@ -153,7 +211,13 @@ public class CatalogueApplicationService
     }
 
     private List<ProductResponse> fallbackSearch(String needle, String categorySlug) {
-        List<ProductResponse> published = publishedProducts(categorySlug);
+        UUID categoryId = categoryId(categorySlug);
+        if (categorySlug != null && !categorySlug.isBlank() && categoryId == null) {
+            return List.of();
+        }
+        List<ProductResponse> published = products.findByStatus(ProductStatus.PUBLISHED, categoryId).stream()
+                .map(this::toProduct)
+                .toList();
         if (needle.isBlank()) {
             return published;
         }
@@ -192,7 +256,7 @@ public class CatalogueApplicationService
             throw new SlugAlreadyExistsException("category", category.slug());
         }
         categories.save(category);
-        return toCategory(category);
+        return toCategory(category, 0);
     }
 
     @Override
@@ -322,6 +386,30 @@ public class CatalogueApplicationService
                 "Product",
                 product.id().toString()
         );
+        return toProduct(product);
+    }
+
+    @Override
+    @Transactional
+    public ProductResponse uploadImage(UUID productId, byte[] image) {
+        Product product = requireProduct(productId);
+        Instant now = clock.instant();
+        ProductImage.upload(UUID.randomUUID(), product.id(), image);
+        ProductPhotoProcessor.ProcessedPhoto processed = ProductPhotoProcessor.process(image);
+        ProductImage stored = ProductImage.stored(
+                UUID.randomUUID(),
+                product.id(),
+                processed.contentType(),
+                processed.image(),
+                processed.thumbnailContentType(),
+                processed.thumbnail()
+        );
+        product.replaceImage(stored.publicPath(), now);
+        productImages.replace(stored, now);
+        products.save(product);
+        if (product.status() == ProductStatus.PUBLISHED) {
+            indexProduct(product);
+        }
         return toProduct(product);
     }
 
@@ -481,8 +569,32 @@ public class CatalogueApplicationService
                 .orElseThrow(() -> new ResourceNotFoundException("Product " + productId + " was not found"));
     }
 
-    private CategoryResponse toCategory(Category category) {
-        return new CategoryResponse(category.id(), category.name(), category.slug().value());
+    private CategoryResponse toCategory(Category category, long productCount) {
+        return new CategoryResponse(category.id(), category.name(), category.slug().value(), productCount);
+    }
+
+    private UUID categoryId(String categorySlug) {
+        if (categorySlug == null || categorySlug.isBlank()) {
+            return null;
+        }
+        return categories.findBySlug(Slug.from(categorySlug)).map(Category::id).orElse(null);
+    }
+
+    private static int safePage(Integer page) {
+        return page == null || page < 0 ? 0 : page;
+    }
+
+    private static int safeSize(Integer size) {
+        if (size == null) {
+            return 24;
+        }
+        return Math.clamp(size, 1, 48);
+    }
+
+    private static ProductPageResponse pageOf(List<ProductResponse> items, int page, int size) {
+        int from = Math.min(page * size, items.size());
+        int to = Math.min(from + size, items.size());
+        return ProductPageResponse.of(items.subList(from, to), page, size, items.size());
     }
 
     private ProductResponse toProduct(Product product) {
